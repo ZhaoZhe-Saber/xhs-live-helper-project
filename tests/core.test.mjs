@@ -6,6 +6,14 @@ for(const text of ['换到19号','换到十九号','换银链','切到复古银�
 for(const text of ['19号链接非常好看','不要换到19号','换到19号或者35号','这款复古耳环好看','换银链很好看','恢复弹性很好','先别暂停弹卡'])test('不误触 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
 test('简称冲突阻断',()=>{const p=[...products,{seq:3,id:'another',name:'另一条链',aliases:['银链']}];assert.ok(productConflicts(p).length);assert.equal(parseCommand('换银链',p).type,'none');});
 test('完整商品名',()=>assert.equal(parseCommand('换RORF轻奢复古银色锁骨链',products).product.id,'silver19'));
+test('可用简称和编号做文字预览，语音仍必须有动作词',()=>{
+  for(const text of ['银链','十九号','RORF轻奢复古银色锁骨链']){
+    assert.equal(parseCommand(text,products,{preview:true}).product.id,'silver19');
+    assert.equal(parseCommand(text,products).type,'none');
+  }
+  assert.equal(parseCommand('19号链接非常好看',products,{preview:true}).type,'none');
+});
+test('文字预览也拒绝重名简称',()=>assert.equal(parseCommand('银链',[...products,{seq:3,id:'other',name:'另一件',aliases:['银链']}],{preview:true}).reason,'ambiguous'));
 test('不把ID当序号',()=>assert.equal(parseCommand('换到silver19',products).type,'none'));
 test('控制口令',()=>{for(const[s,t]of [['暂停弹卡','pause'],['恢复弹卡','resume'],['停止自动操作','stop']])assert.equal(parseCommand(s,products).type,t);});
 test('重复去重',()=>{const d=new Deduper(),c=parseCommand('换银链',products);assert.equal(d.accept(c,10000),true);assert.equal(d.accept(c,10100),false);assert.equal(d.accept(c,14000),true);});

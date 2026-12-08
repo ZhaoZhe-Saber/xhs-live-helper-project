@@ -22,12 +22,14 @@ export function productConflicts(products){
     }
   }return [...new Set(errors)];
 }
-export function parseCommand(raw,products){
+export function parseCommand(raw,products,{preview=false}={}){
   const s=normalize(raw);
   const controls={'暂停弹卡':'pause','恢复弹卡':'resume','停止自动操作':'stop'};
   if(controls[s])return {type:controls[s],text:s};
-  const m=s.match(/^(?:切换到|换到|切到|换)(.+)$/);if(!m)return {type:'none',reason:'no-action'};
-  const target=m[1];const num=target.match(/^([0-9零〇一二两三四五六七八九十百千]+)(?:号(?:链接)?)?$/);
+  const m=s.match(/^(?:切换到|换到|切到|换)(.+)$/);
+  if(!s||(!m&&!preview))return {type:'none',reason:'no-action'};
+  const target=(!m||preview&&products.some(p=>[p.name,...(p.aliases||[])].some(a=>normalize(a)===s)))?s:m[1];
+  const num=target.match(/^([0-9零〇一二两三四五六七八九十百千]+)(?:号(?:链接)?)?$/);
   let matches;
   if(num){const n=chineseNumber(num[1]);matches=products.filter(p=>p.seq===n);if(!matches.length)return {type:'none',reason:'missing-number',number:n};}
   else matches=products.filter(p=>[p.name,...p.aliases||[]].some(a=>normalize(a)===target));

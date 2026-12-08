@@ -26,7 +26,9 @@ async function ensureModel(){let data=await cached();if(await verify(data))retur
     if(!await verify(data))throw Error('模型文件校验失败，未启用。');await store(data);return data;
   }finally{clearTimeout(timer);}
 }
-async function initialize(){if(engine){post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:26355706});return;}prepared=await ensureModel();
+async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:26355706});return;}
+  prepared=cachedOnly?await cached():await ensureModel();
+  if(cachedOnly&&!await verify(prepared))throw Error('语音模型未准备好，请先点「准备语音模型」。');
   wasm=await Module({locateFile:name=>new URL('vendor/'+name,self.location).href,print:()=>{},printErr:()=>{}});
   for(const[name,bytes]of Object.entries(prepared))wasm.FS.writeFile('/'+name,bytes);
   prepared=null;
@@ -49,7 +51,7 @@ self.onmessage=async({data:m})=>{
   if(working)return;working=true;
   try{
     if(m.type==='prepare'){await ensureModel();post('prepared',{modelBytes:26355706});}
-    if(m.type==='init')await initialize();
+    if(m.type==='init')await initialize(true);
     if(m.type==='decode-test'){await initialize();const pcm=new Float32Array(m.pcm);stream.acceptWaveform(16000,pcm);stream.inputFinished();while(engine.isReady(stream))engine.decode(stream);post('test-result',{result:engine.getResult(stream),memoryBytes:wasm.HEAPU8.byteLength});stream.free();stream=engine.createStream();}
     if(m.type==='dispose'){stream?.free();engine?.free();stream=null;engine=null;post('disposed');}
   }catch(e){post('error',{message:String(e?.message||e).slice(0,160)});}finally{working=false;}

@@ -5,9 +5,10 @@
 <div class="row"><button id="bind">① 绑定当前中控</button><button id="refresh">刷新商品</button></div>
 <label class="check"><input type="checkbox" id="session-consent">我确认这是已绑定账号的固定直播间，本场已开播。</label>
 <div class="row"><button id="verify">② 在数据大屏确认本场</button><button id="start">③ 开始试运行</button></div>
-<details><summary>语音监听（首次需下载模型）</summary><p>先在有主播声的数据大屏操作。只在内存处理短音频，不保存录音。默认只识别，不真实点击。</p><label class="check"><input id="audio-consent" type="checkbox">我戴着耳机，且本机播放声音不会进入直播推流。</label><div class="row"><button id="model">准备语音模型</button><button id="listen">开始监听</button><button id="unlisten">停止监听</button></div><div id="model-state"></div><p class="muted">系统播放声音若进入OBS/声卡回环，先不要测试；异常时点下方一键停止。</p></details>
+<details><summary>语音监听（首次需下载模型）</summary><p>在已确认且有主播声音的数据大屏点「开始监听」，会同时开启试运行。只在内存处理短音频，不保存录音。</p><label class="check"><input id="audio-consent" type="checkbox">我戴着耳机，且本机播放声音不会进入直播推流。</label><div class="row"><button id="model">准备语音模型</button><button id="listen">开始监听</button><button id="unlisten">停止监听</button></div><div id="model-state"></div><p class="muted">系统播放声音若进入 OBS 或声卡回环，请勿开启监听；异常时点下方一键停止。</p></details>
 <details><summary>商品简称与口令</summary><p>每个商品可设置多个简称，用中文逗号分隔；同名不保存。</p><div class="row"><button id="suggest">建议简称</button><button id="aliases">保存简称</button></div><div id="products" class="scroll"></div><div class="row"><input id="test-text" placeholder="换到19号 / 换银链"><button id="test">只测试文字口令</button></div><p id="command-result"></p></details>
 <details><summary>定时抽奖计划（仅试运行）</summary><p>时区：Asia/Shanghai。抽奖内容始终在千帆设置，这里只设时间。周四默认不执行。</p><button id="lottery-check">只读检查当前抽奖窗口</button><p id="lottery-check-result">尚未检查（不会点击）</p><div id="rules"></div><div class="row"><button id="add-rule">新增时间</button><button id="save-rules">保存计划</button></div><p id="next"></p></details>
 <details><summary>最近操作与验收结果</summary><div id="logs" class="scroll"></div><button id="export">复制诊断报告</button><textarea id="report" readonly hidden></textarea></details>
 <button id="stop" class="danger">一键停止所有任务和监听</button><p class="muted">关闭弹窗不会停止已开启的监听；请用一键停止。浏览器重启、页面刷新或本场变化后需重新核验。</p>
+<p class="muted">切换标签页不会清空简称、排期或测试文字。草稿不会生效，确认后请点保存。文字测试可直接输入简称；直播口令要说「换＋简称」。</p>
 <script type="module" src="popup.js"></script></body></html>

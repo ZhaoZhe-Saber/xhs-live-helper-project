@@ -2,6 +2,7 @@ import {TaskQueue,Deduper,parseCommand,productConflicts,suggestAliases,defaultRu
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0;
 const initial={binding:null,aliases:{},rules:defaultRules(),logs:[],ledger:{}};
+let audioGeneration=0, preparingModel=false;
 async function init(){if(initialized)return initialized;initialized=(async()=>{const data=await chrome.storage.local.get('config');state={...initial,...data.config,runtime:{enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],status:'请绑定千帆并核验本场。',mode:'试运行',model:{state:'未下载'}}};await save();})();return initialized;}
 let saveTail=Promise.resolve();
 const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,rules:state.rules,logs:state.logs,ledger:state.ledger}}));return saveTail;};
@@ -12,12 +13,25 @@ async function attach(tab){await chrome.scripting.executeScript({target:{tabId:t
 async function snap(tab,full=false){const r=await message(tab,{type:'snapshot',full});return r?.ok?r.data:null;}
 async function currentTab(){return (await chrome.tabs.query({active:true,currentWindow:true}))[0];}
 async function hash(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
+async function stopAudio(){
+  audioGeneration++;
+  const runtime=state.runtime;
+  runtime.listening=false;
+  runtime.audioPhase=null;
+  runtime.audioStats=null;
+  preparingModel=false;
+  try {
+    if((await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length){
+      await chrome.runtime.sendMessage({to:'offscreen',type:'stop'}).catch(()=>{});
+      await chrome.offscreen.closeDocument();
+    }
+  }catch{}
+}
 async function shutdown(reason='所有自动操作已停止。'){
   epoch++;q.stop();if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
-  try{await chrome.runtime.sendMessage({to:'offscreen',type:'stop'});}catch{}
-  try{if((await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length)await chrome.offscreen.closeDocument();}catch{}
-  r.listening=false;for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');await log(reason,'warn');
+  await stopAudio();
+  for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');await log(reason,'warn');
 }
 async function fresh(full=false){const [control,screen]=await Promise.all([snap(state.runtime.controlTab,full),snap(state.runtime.screenTab)]);return {control,screen};}
 async function bind(){const tab=await currentTab();if(!tab?.url||new URL(tab.url).origin!=='https://ark.xiaohongshu.com'||new URL(tab.url).pathname!=='/live_center_control')throw Error('请先切到千帆直播中控页面，再绑定。');await shutdown('准备绑定，旧任务已停止。');await attach(tab.id);const s=await snap(tab.id,true);if(!s?.account)throw Error('读不到明确店铺身份，未绑定。请检查登录页面。');state.binding={account:s.account,boundAt:Date.now(),identityKind:'visible-shop-name-fingerprint-manually-confirmed'};state.runtime.controlTab=tab.id;await refreshProducts();await log('已绑定当前千帆。每场仍需在数据大屏确认本场。');}
@@ -62,11 +76,50 @@ async function voice(text){if(!state.runtime.enabled)return;const cmd=parseComma
   if(cmd.type==='resume'){q.paused=false;await log('已恢复弹卡试运行。');return;}
   q.switchTo(cmd.product);if(['card','switch'].includes(q.activeKind))await message(state.runtime.controlTab,{type:'stop'});void processQueue();
 }
-async function audioStart(consent){const version=epoch;if(!consent)throw Error('请确认戴耳机，且系统播放声音不会进入直播推流。');if(!state.runtime.enabled)throw Error('请先核验本场并开启试运行。');const tab=await currentTab();if(tab.id!==state.runtime.screenTab)throw Error('请在已核验的大屏标签页点击开始监听。');const {control,screen}=await fresh();const error=gate(state.binding,state.runtime.session,control,screen);if(error)throw Error(error);if(state.runtime.listening)return;
-  try{if(!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length)await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['USER_MEDIA'],justification:'User enabled local command-only recognition with speaker pass-through'});
-    const warm=await chrome.runtime.sendMessage({to:'offscreen',type:'warmup'});if(version!==epoch)throw Error('监听启动已取消');if(!warm?.ok)throw Error(warm?.message||'模型没有准备好');const checked=await fresh();const why=gate(state.binding,state.runtime.session,checked.control,checked.screen);if(why)throw Error(why);
-    const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});const r=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId});if(!r?.ok)throw Error(r?.message||'声音模块未启动');if(version!==epoch){await chrome.offscreen.closeDocument();throw Error('已取消监听');}state.runtime.listening=true;await log('已开始本地监听；只识别口令，不保存音频。');
-  }catch(e){try{await chrome.offscreen.closeDocument();}catch{}state.runtime.listening=false;throw Error('声音监听未启动，资源已尝试释放。'+e.message);}
+async function audioStart(consent){
+  const runtime=state.runtime;
+  const generation=audioGeneration;
+  if(runtime.listening)return;
+  if(!consent)throw Error('请确认戴耳机，且系统播放声音不会进入直播推流。');
+  if(preparingModel)throw Error('语音模型正在准备，请等模型显示「已下载」。');
+  const tab=await currentTab();
+  if(tab?.id!==runtime.screenTab)throw Error('请在已核验的大屏标签页打开插件，再点「开始监听」。');
+  // Starting audio can also start the already confirmed dry run.
+  if(!runtime.enabled)await start();
+  const current=()=>generation===audioGeneration&&runtime.enabled;
+  const {control,screen}=await fresh();
+  if(!current())return;
+  const error=gate(state.binding,runtime.session,control,screen);
+  if(error)throw Error(error);
+  runtime.audioPhase='正在连接大屏音频…';
+  try {
+    if(!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length){
+      await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['USER_MEDIA'],justification:'Capture tab audio and keep it audible during local recognition'});
+    }
+    if(!current()){
+      await stopAudio();
+      return;
+    }
+    let streamId;
+    try {
+      streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
+    }catch{
+      throw Error('Chrome 未授权捕获大屏。请切回大屏，从 Chrome 工具栏重新打开插件再试。');
+    }
+    if(!current())return;
+    const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId});
+    if(!current())return;
+    if(!result?.ok)throw Error(result?.message||'声音模块未响应，请重新打开插件再试。');
+    runtime.listening=true;
+    runtime.audioPhase=null;
+    runtime.model={state:'已下载'};
+    await log('本地识别已启动，请说「换到19号」或「换＋商品简称」。');
+  }catch(e){
+    if(!current())return;
+    await stopAudio();
+    const detail=e.message?.startsWith('Could not establish connection')?'声音模块连接失败，请在扩展管理页重新加载插件。':e.message;
+    throw Error(`监听未启动。${detail||'请检查大屏声音后再试。'}`);
+  }
 }
 async function dispatch(m){await init();switch(m.type){
   case 'state':return {...state,acceptance:accepted,next:nextSlots(state.rules)};
@@ -78,10 +131,22 @@ async function dispatch(m){await init();switch(m.type){
   case 'suggest':{const p=state.runtime.products;return p.map(x=>({id:x.id,aliases:suggestAliases(x.name)}));}
   case 'rules':validateRules(m.rules);state.rules=m.rules;clock=state.runtime.enabled?new Clock(Date.now()):null;await save();await log('定时计划已保存；从现在起计算，不补发过时任务。');break;
   case 'lottery-check':{if(state.runtime.controlTab==null)throw Error('请先在千帆中控绑定。');const page=await snap(state.runtime.controlTab);if(!page)throw Error('中控页面未连接，已停止检查。');return {at:Date.now(),live:page.live,lottery:page.lottery,clicked:false};}
-  case 'test':return parseCommand(m.text,state.runtime.products);
+  case 'test':return parseCommand(m.text,state.runtime.products.map(p=>({...p,aliases:m.aliases?.[p.id]||p.aliases})),{preview:true});
   case 'listen':await audioStart(m.consent);break;
-  case 'unlisten':try{await chrome.runtime.sendMessage({to:'offscreen',type:'stop'});await chrome.offscreen.closeDocument();}catch{}state.runtime.listening=false;await log('已停止监听并释放模型运行资源。');break;
-  case 'model':if(!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length)await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['WORKERS'],justification:'User requested local model preparation in a worker'});return await chrome.runtime.sendMessage({to:'offscreen',type:'model'});
+  case 'model':{
+    if(state.runtime.listening||preparingModel)return;
+    preparingModel=true;
+    state.runtime.model={state:'准备中'};
+    try{
+      if(!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length)await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['WORKERS'],justification:'User requested local model preparation in a worker'});
+      if(!preparingModel){await stopAudio();return;}
+      return await chrome.runtime.sendMessage({to:'offscreen',type:'model'});
+    }catch{
+      await stopAudio();
+      state.runtime.model={state:'准备失败'};
+      throw Error('模型准备未启动，请重试。');
+    }
+  }
   case 'export':return {exportedAt:new Date().toISOString(),mode:state.runtime.mode,logs:state.logs,ledger:state.ledger,next:nextSlots(state.rules),live:{control:state.runtime.control?.live,screen:state.runtime.screen?.live},audio:state.runtime.audioStats,model:state.runtime.model,acceptance:accepted};
   default:throw Error('不支持的操作');
 }return {ok:true};}
@@ -89,16 +154,30 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
   const popup=sender.url===chrome.runtime.getURL('popup.html'),audio=sender.url===chrome.runtime.getURL('offscreen.html');
   if(popup&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
+  if(popup&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
   if(m.type==='heartbeat'&&sender.tab?.id&&(sender.tab.id===state?.runtime.controlTab||sender.tab.id===state?.runtime.screenTab)){void tick();reply({ok:true});return;}
   if(audio){
     if(m.type==='worker-alive'){reply({ok:true});return;}
-    if(m.type==='tick'){if(state){state.runtime.audioStats=m.stats;}void tick();reply({ok:true});return;}
-    if(m.type==='text'){void voice(m.text);reply({ok:true});return;}
-    if(m.type==='model-state'){if(state)state.runtime.model=m.state;if(m.state?.state==='已下载'&&!state?.runtime.listening)void chrome.offscreen.closeDocument().catch(()=>{});reply({ok:true});return;}
-    if(m.type==='audio-error'){void init().then(()=>shutdown(m.message||'音源中断，所有自动操作已停止。'));reply({ok:true});return;}
+    if(m.type==='tick'){if(state&&(state.runtime.listening||state.runtime.audioPhase)){const r=state.runtime;r.audioStats={...m.stats,lastSoundAt:m.stats.rms>0.0005?Date.now():r.audioStats?.lastSoundAt};}void tick();reply({ok:true});return;}
+    if(m.type==='audio-phase'){if(state?.runtime.audioPhase)state.runtime.audioPhase=m.phase;reply({ok:true});return;}
+    if(m.type==='text'){if(state?.runtime.listening)void voice(m.text);reply({ok:true});return;}
+    if(m.type==='model-state'){
+      if(preparingModel&&state)state.runtime.model=m.state;
+      if(preparingModel&&m.state?.state==='已下载')void serial(stopAudio);
+      reply({ok:true});return;
+    }
+    if(m.type==='audio-error'){
+      if(preparingModel&&state)state.runtime.model={state:'准备失败'};
+      void init().then(async()=>{await stopAudio();await log(m.message||'音源中断，请检查大屏后重新监听。','warn');});
+      reply({ok:true});return;
+    }
   }
   if(!popup)return;
-  serial(()=>dispatch(m)).then(data=>reply({ok:true,data}),e=>reply({ok:false,message:e.message}));return true;
+  const result=m.type==='state'?dispatch(m):serial(()=>dispatch(m).catch(async e=>{
+    await log(e.message||'操作失败，请重试。','warn');
+    throw e;
+  }));
+  result.then(data=>reply({ok:true,data}),e=>reply({ok:false,message:e.message}));return true;
 });
 chrome.alarms.onAlarm.addListener(a=>{if(a.name==='qf-recovery')void tick();});
 chrome.tabs.onRemoved.addListener(id=>{if(id===state?.runtime.controlTab||id===state?.runtime.screenTab)void shutdown('千帆或音源页面已关闭，全部任务已停止。');});

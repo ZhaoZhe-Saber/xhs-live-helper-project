@@ -11,7 +11,7 @@ async function tabId(page){return popup.evaluate(async url=>(await chrome.tabs.q
 async function foreground(page){const tid=await tabId(page);await popup.evaluate(async id=>{const t=await chrome.tabs.get(id);await chrome.windows.update(t.windowId,{focused:true});await chrome.tabs.update(id,{active:true});},tid);return tid;}
 async function content(tab,type,extra={}){return popup.evaluate(async args=>chrome.tabs.sendMessage(args.tab,{to:'content',type:args.type,...args.extra},{frameId:0}),{tab,type,extra});}
 try{
- await mkdir(path.join(root,'temp'),{recursive:true});ctx=await chromium.launchPersistentContext(path.join(root,'browser-profile-r2'),{executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,timeout:15000,ignoreDefaultArgs:['--disable-extensions','--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding'],args:['--enable-unsafe-extension-debugging','--disable-audio-output','--no-first-run']});
+ await mkdir(path.join(root,'temp'),{recursive:true});ctx=await chromium.launchPersistentContext('',{executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,timeout:15000,ignoreDefaultArgs:['--disable-extensions','--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding'],args:['--enable-unsafe-extension-debugging','--disable-audio-output','--no-first-run']});
  await ctx.route('**/*',r=>r.request().url().startsWith('chrome-extension://')?r.continue():r.fulfill({contentType:'text/html; charset=utf-8',body:new URL(r.request().url()).pathname.startsWith('/iframe/')?'<!doctype html><span>直播中</span>':html()}));
  cdp=await ctx.browser().newBrowserCDPSession();console.log('Chrome ready');id=(await cdp.send('Extensions.loadUnpacked',{path:ext})).id;console.log('Extension loaded',id);
  popup=await ctx.newPage();popup.on('pageerror',e=>console.log('PAGE ERROR',String(e)));await popup.goto(`chrome-extension://${id}/popup.html`);await popup.waitForSelector('#bind');
@@ -87,6 +87,28 @@ try{
  await test('live end clears automation and session on next heartbeat',async()=>{await control.locator('#liveText').evaluate(e=>e.textContent='直播已结束');await popup.waitForTimeout(1400);const r=await message('state');assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.runtime.session,null);});
  await test('start while offline is denied and global STOP stays stopped',async()=>{const r=await message('start');assert.equal(r.ok,false);await message('stop');assert.equal((await message('state')).data.runtime.enabled,false);});
  await test('saved aliases and schedules survive a popup reopen',async()=>{await popup.reload();const s=(await message('state')).data;assert.deepEqual(s.aliases.abcdef000019,['银链']);assert.equal(s.rules[0].time,'18:37');});
+ await test('unsaved aliases, lottery time and test text survive tab switching and popup destruction',async()=>{
+   await popup.locator('details').nth(1).evaluate(el=>el.open=true);
+   await popup.locator('details').nth(2).evaluate(el=>el.open=true);
+   await popup.locator('input[data-id="abcdef000019"]').fill('测试银饰');
+   await popup.locator('#test-text').fill('测试银饰');
+   await popup.locator('.rule .time').fill('21:39');
+   await foreground(screen);
+   await popup.close();
+   popup=await ctx.newPage();await popup.goto(`chrome-extension://${id}/popup.html`);
+   await popup.locator('details').nth(1).evaluate(el=>el.open=true);
+   await popup.locator('details').nth(2).evaluate(el=>el.open=true);
+   assert.equal(await popup.locator('input[data-id="abcdef000019"]').inputValue(),'测试银饰');
+   assert.equal(await popup.locator('#test-text').inputValue(),'测试银饰');
+   assert.equal(await popup.locator('.rule .time').inputValue(),'21:39');
+   await popup.locator('#test').click();
+   await popup.locator('#command-result').filter({hasText:/./}).waitFor({timeout:3000}).catch(async e=>{
+     throw Error(`${e.message}\nPopup: ${await popup.locator('#message').textContent()}\nPreview: ${JSON.stringify(await message('test',{text:'测试银饰',aliases:{abcdef000019:['测试银饰']}}))}`);
+   });
+   assert.match(await popup.locator('#command-result').textContent(),/匹配到19号/);
+   const s=(await message('state')).data;
+   assert.deepEqual(s.aliases.abcdef000019,['银链']);assert.equal(s.rules[0].time,'18:37');
+ });
  await popup.setViewportSize({width:620,height:840});await popup.reload();await popup.waitForTimeout(350);await popup.screenshot({path:path.join(root,'popup-candidate.png'),fullPage:true});
 }catch(e){console.error(e);cases.push({name:'setup-or-run',pass:false,error:String(e)});}finally{await ctx?.close();await writeFile(path.join(root,'browser-integration-result.json'),JSON.stringify({scope:'mock Qianfan pages only; no real product/lottery submission',passed:cases.filter(c=>c.pass).length,total:cases.length,cases},null,2));}
 if(cases.some(c=>!c.pass))process.exitCode=1;
