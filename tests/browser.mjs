@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';import{createRequire}from'node:module';import{readFile,writeFile,mkdir}from'node:fs/promises';import{fileURLToPath}from'node:url';import path from'node:path';
-const require=createRequire(import.meta.url),{chromium}=require(process.env.M0_PLAYWRIGHT),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),ext=path.join(root,'extension');
+const require=createRequire(import.meta.url),{chromium}=require(process.env.M0_PLAYWRIGHT),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),ext=process.env.QF_PACKAGE_EXTENSION||path.join(root,'extension');
 let ctx,popup,control,screen,cdp,id;const cases=[];let fixture='';
 async function test(name,fn){console.log('TEST',name);let timer;try{await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('test timeout')),80000);})]);cases.push({name,pass:true});console.log('PASS',name);}catch(e){cases.push({name,pass:false,error:String(e)});console.error('FAIL',name,e);}finally{clearTimeout(timer);}}
 const product=(seq,id)=>`<div class="goods-card"><div class="goods-card__info-row"><input class="d-text" value="${seq}"><section><span class="product-name">复古银链${seq}号项链</span><span>商品ID：${id}</span></section></div><div class="goods-card__action-row"><button onclick="this.textContent='结束讲解';this.nextElementSibling.textContent='弹卡中 (15s)';window.clicks++">讲解</button><div class="goods-card__action-btn" onclick="this.textContent='弹卡中 (15s)';window.clicks++">弹卡</div></div></div>`;
@@ -22,6 +22,20 @@ try{
  await test('rules validate editable weekday/time and render preview',async()=>{let r=await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});assert.equal(r.ok,true);const s=(await message('state')).data;assert.equal(s.rules.length,1);assert.equal(s.next[0].ruleId,'one');r=await message('rules',{rules:[{id:'bad',days:[9],time:'26:00',enabled:true}]});assert.equal(r.ok,false);});
  await test('session confirmation rejects unconfirmed request and accepts live paired pages',async()=>{await foreground(screen);let r=await message('verify',{consent:false});assert.equal(r.ok,false);r=await message('verify',{consent:true});assert.equal(r.ok,true,r.message);const s=(await message('state')).data;assert.equal(s.runtime.session.room,'TEST_ROOM_ID_001');assert.ok(s.runtime.session.startLabel);});
  await test('dry automation starts only after gate and leaves all business buttons untouched',async()=>{const r=await message('start');assert.equal(r.ok,true,r.message);assert.equal((await message('state')).data.runtime.enabled,true);assert.equal(await control.evaluate(()=>clicks+lotteryClicks),0);});
+ await test('incomplete rows do not block trial start, alias saving or a valid preview',async()=>{
+   await control.locator('.goods-card').last().evaluate(row=>{
+     const extra=row.cloneNode(true);extra.id='incomplete';extra.querySelector('input').value='1';
+     extra.querySelector('.product-name').textContent='缺ID商品';extra.querySelector('.product-name').nextElementSibling.remove();row.after(extra);
+   });
+   try{
+     assert.equal((await message('refresh')).ok,true);
+     assert.deepEqual((await message('state')).data.runtime.productRead,{total:3,incomplete:1});
+     assert.equal((await message('start')).ok,true);
+     assert.equal((await message('aliases',{aliases:{abcdef000019:['银链']}})).ok,true);
+     assert.equal((await message('test',{text:'换到1号'})).data.reason,'incomplete-product');
+     assert.equal((await message('test',{text:'换到19号'})).data.type,'switch');
+   }finally{await control.locator('#incomplete').evaluate(e=>e.remove());await message('refresh');}
+ });
  const controlId=await tabId(control);
  const snapshot=(await content(controlId,'snapshot',{full:true})).data;
  await test('page executor refuses missing/expired authorization',async()=>{const r=await content(controlId,'execute',{kind:'switch',boot:snapshot.boot,token:'bad',product:{id:'abcdef000019',seq:19},allowWrite:true});assert.equal(r.ok,false);assert.equal(await control.evaluate(()=>clicks),0);});
@@ -37,6 +51,10 @@ try{
  await test('observed one-click explain automatically shows card without second click',async()=>{
    const first=await control.locator('.goods-card').first().evaluate(e=>({label:e.querySelector('button').textContent,card:e.querySelector('.goods-card__action-btn').textContent}));
    assert.equal(first.label,'结束讲解');assert.ok(first.card.startsWith('弹卡中'));assert.equal(await control.evaluate(()=>clicks),1);
+ });
+ await test('an already-explaining target is reported as untouched in dry run',async()=>{
+   await arm();const r=await content(controlId,'execute',{kind:'switch',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:false});
+   assert.equal(r.dry,true);assert.equal(r.already,true);assert.match(r.message,/已在讲解，未点击/);assert.equal(await control.evaluate(()=>clicks),1);
  });
  await test('explain transition without card confirmation is uncertain and never second-clicks',async()=>{
    await control.locator('.goods-card').first().locator('button').evaluate(e=>{e.textContent='讲解';e.nextElementSibling.textContent='弹卡';e.setAttribute('onclick',"this.textContent='结束讲解';window.clicks++");});
@@ -70,15 +88,40 @@ try{
    await control.locator('#duplicate-final').evaluate(e=>e.remove());
  });
  await test('lottery dry run preserves existing prize fields and never submits',async()=>{await arm();const r=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:false});assert.equal(r.ok,true,r.message);assert.equal(r.dry,true);assert.equal(await control.evaluate(()=>lotteryClicks),0);assert.equal(await control.locator('#prize').inputValue(),'用户已配置奖品');});
+ await test('lottery lookup deduplicates nested labels within one final button',async()=>{
+   await control.locator('#lottery').evaluate(e=>{e.innerHTML='<span class="button-label">确定发起</span>';});
+   const r=await message('lottery-check');assert.equal(r.data.lottery.ready,true,r.data.lottery.reason);assert.equal(await control.evaluate(()=>lotteryClicks),0);
+ });
+ await test('changed lottery fields and expired deadlines prevent submission',async()=>{
+   const config=(await content(controlId,'lottery-config')).digest;assert.ok(config);
+   const prize=control.locator('#prize');
+   await prize.fill('新的模拟奖品');
+   try{
+     await arm({lotteryAccepted:true});
+     const changed=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true,config,deadline:Date.now()+5000});
+     assert.equal(changed.skipped,true);assert.match(changed.message,/设置与启用时不同/);
+   }finally{await prize.fill('用户已配置奖品');}
+   await arm({lotteryAccepted:true});
+   const expired=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true,config,deadline:Date.now()-1});
+   assert.equal(expired.skipped,true);assert.equal(await control.evaluate(()=>lotteryClicks),0);
+ });
  await test('local mock only: final lottery single click requires positive new feedback',async()=>{await arm({lotteryAccepted:true});const r=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});assert.equal(r.ok,true,r.message);assert.equal(await control.evaluate(()=>lotteryClicks),1);});
- await test('real Chrome active-page schedule fires once at next minute with duplicate rule slots',async()=>{
+ await test('explicitly enabled mock lottery reopens configured drawer and submits once on schedule',async()=>{
    const at=Math.floor(Date.now()/60000)*60000+60000,local=new Date(at+8*3600000),time=local.toISOString().slice(11,16),days=[local.getUTCDay()];
    const r=await message('rules',{rules:[{id:'clock-a',days,time,enabled:true},{id:'clock-b',days,time,enabled:true}]});assert.equal(r.ok,true);
    try {
+   await control.evaluate(()=>{
+     document.querySelectorAll('[role="alert"]').forEach(el=>el.remove());
+     document.body.insertAdjacentHTML('beforeend','<section><h3>营销工具</h3><button>主播发券</button><button>限时秒杀</button><button id="launcher"><span>直播抽奖</span></button></section>');
+     document.querySelector('#launcher').onclick=()=>{document.querySelector('#dialog').hidden=false;window.drawerOpens=(window.drawerOpens||0)+1;};
+   });
+   const enabled=await message('enable-live',{lottery:true});assert.equal(enabled.ok,true,enabled.message);
+   await control.locator('#dialog').evaluate(e=>e.hidden=true);
    console.log('CLOCK wait ms',at-Date.now());await popup.waitForTimeout(Math.max(0,at-Date.now())+2400);
    const state=(await message('state')).data;const tasks=Object.values(state.ledger).filter(x=>x.at===at);assert.equal(tasks.length,1);
-   assert.equal(tasks[0].status,'dry-run');assert.ok(tasks[0].observedAt-at>=0&&tasks[0].observedAt-at<5000);
-   assert.equal(await control.evaluate(()=>lotteryClicks),1); // only prior local mock click; scheduler did not click
+   assert.equal(tasks[0].status,'success',tasks[0].message);assert.ok(tasks[0].observedAt-at>=0&&tasks[0].observedAt-at<5000);
+   assert.equal(await control.evaluate(()=>lotteryClicks),2);assert.equal(await control.evaluate(()=>drawerOpens),1);
+   assert.equal(await control.locator('#prize').inputValue(),'用户已配置奖品');
    await writeFile(path.join(root,'clock-real-result.json'),JSON.stringify({scope:'one-minute real Chrome active synthetic page, not 30-minute/background acceptance',targetAt:at,observedAt:tasks[0].observedAt,delayMs:tasks[0].observedAt-at,status:tasks[0].status,duplicates:tasks.length},null,2));
    } finally {
      await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});
@@ -88,16 +131,16 @@ try{
  await test('start while offline is denied and global STOP stays stopped',async()=>{const r=await message('start');assert.equal(r.ok,false);await message('stop');assert.equal((await message('state')).data.runtime.enabled,false);});
  await test('saved aliases and schedules survive a popup reopen',async()=>{await popup.reload();const s=(await message('state')).data;assert.deepEqual(s.aliases.abcdef000019,['银链']);assert.equal(s.rules[0].time,'18:37');});
  await test('unsaved aliases, lottery time and test text survive tab switching and popup destruction',async()=>{
-   await popup.locator('details').nth(1).evaluate(el=>el.open=true);
-   await popup.locator('details').nth(2).evaluate(el=>el.open=true);
+   await popup.locator('details').filter({has:popup.locator('#products')}).evaluate(el=>el.open=true);
+   await popup.locator('details').filter({has:popup.locator('#rules')}).evaluate(el=>el.open=true);
    await popup.locator('input[data-id="abcdef000019"]').fill('测试银饰');
    await popup.locator('#test-text').fill('测试银饰');
    await popup.locator('.rule .time').fill('21:39');
    await foreground(screen);
    await popup.close();
    popup=await ctx.newPage();await popup.goto(`chrome-extension://${id}/popup.html`);
-   await popup.locator('details').nth(1).evaluate(el=>el.open=true);
-   await popup.locator('details').nth(2).evaluate(el=>el.open=true);
+   await popup.locator('details').filter({has:popup.locator('#products')}).evaluate(el=>el.open=true);
+   await popup.locator('details').filter({has:popup.locator('#rules')}).evaluate(el=>el.open=true);
    assert.equal(await popup.locator('input[data-id="abcdef000019"]').inputValue(),'测试银饰');
    assert.equal(await popup.locator('#test-text').inputValue(),'测试银饰');
    assert.equal(await popup.locator('.rule .time').inputValue(),'21:39');

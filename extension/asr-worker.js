@@ -4,7 +4,7 @@ importScripts('vendor/bzip2.js','vendor/sherpa-onnx-wasm-nodejs.js','vendor/sher
 const ARCHIVE='https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2';
 const HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
 const FILES={'model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
-let engine=null,stream=null,wasm=null,prepared=null,working=false,voice=false,quiet=0,frames=0,preRoll=[];
+let engine=null,stream=null,wasm=null,prepared=null,working=false,voice=false,quiet=0,frames=0,preRoll=[],segments=0;
 const post=(type,data={})=>self.postMessage({type,...data});
 const digest=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-local-model-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
@@ -42,7 +42,16 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
   frames+=pcm.length;quiet=loud?0:quiet+pcm.length;
   while(engine.isReady(stream))engine.decode(stream);
   if(quiet>=12800||frames>=128000||engine.isEndpoint(stream)){
-    const text=engine.getResult(stream)?.text?.trim();if(text&&/^(?:换|切到|切换到|暂停弹卡|恢复弹卡|停止自动操作)/.test(text.replace(/[，。！？、\s]/g,'')))post('text',{text});engine.reset(stream);voice=false;quiet=0;frames=0;preRoll=[];
+    // Consume the last feature frames before reading a completed segment.
+    stream.inputFinished();
+    while(engine.isReady(stream))engine.decode(stream);
+    const text=engine.getResult(stream)?.text?.trim()||'';
+    const command=/^(?:换|切到|切换到|暂停弹卡|恢复弹卡|停止自动操作)/.test(text.replace(/[，。！？、\s]/g,''));
+    // Export only counters outside the engine for ordinary speech. No transcript
+    // is retained. Candidate commands still need strict parsing in background.
+    post('segment',{count:++segments,outcome:command?'command':text?'speech':'empty'});
+    if(command)post('text',{text:text.slice(0,240)});
+    stream.free();stream=engine.createStream();voice=false;quiet=0;frames=0;preRoll=[];
   }
 }
 setInterval(()=>post('worker-alive'),5000);

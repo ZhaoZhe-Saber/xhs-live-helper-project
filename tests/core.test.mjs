@@ -14,6 +14,12 @@ test('可用简称和编号做文字预览，语音仍必须有动作词',()=>{
   assert.equal(parseCommand('19号链接非常好看',products,{preview:true}).type,'none');
 });
 test('文字预览也拒绝重名简称',()=>assert.equal(parseCommand('银链',[...products,{seq:3,id:'other',name:'另一件',aliases:['银链']}],{preview:true}).reason,'ambiguous'));
+test('无编号热销卡不遮蔽同ID的可寻址商品；两个有编号的同ID商品仍拒绝',()=>{
+  const duplicate={...products[0],seq:null};
+  assert.equal(parseCommand('换到19号',[duplicate,...products]).product.id,'silver19');
+  assert.equal(parseCommand('换银链',[duplicate,...products]).product.id,'silver19');
+  assert.equal(parseCommand('换到19号',[{...duplicate,seq:8},...products]).type,'none');
+});
 test('不把ID当序号',()=>assert.equal(parseCommand('换到silver19',products).type,'none'));
 test('控制口令',()=>{for(const[s,t]of [['暂停弹卡','pause'],['恢复弹卡','resume'],['停止自动操作','stop']])assert.equal(parseCommand(s,products).type,t);});
 test('重复去重',()=>{const d=new Deduper(),c=parseCommand('换银链',products);assert.equal(d.accept(c,10000),true);assert.equal(d.accept(c,10100),false);assert.equal(d.accept(c,14000),true);});

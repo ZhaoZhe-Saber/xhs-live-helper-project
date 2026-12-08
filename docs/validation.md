@@ -1,14 +1,7 @@
-# Public-source validation snapshot
+# V1.0 验证记录
 
-This is a source-only V1.0 acceptance-candidate snapshot, not a production acceptance claim.
-
-- Core/audio unit tests: 40 passed on Windows.
-- Simulated Chrome integration: 24 passed, including tab switching, reopening the popup, restoring unsaved form fields and previewing an unsaved alias without applying it.
-- Installed Sherpa runtime: local synthetic audio passed full tab capture, ASR, switching back to the control tab, dry-run recognition and stopping. Browser audio was routed to a simulated output; this does not replace an actual live headphone test. The source preparation script's generated runtime still needs independent decoding validation.
-- Sherpa WASM in Chrome MV3 worker: official sample transcript matched; CTC INT8 and 128 MiB initial WASM memory passed. Nine generated command samples matched 6/9; three valid commands were rejected after ASR substitution errors. False triggers were 0/9, too small a sample for a safety guarantee.
-- One active Chrome minute-boundary dry-run was observed at +789 ms with duplicate rules; not a 30-minute/background/sleep guarantee.
-- User-verified live tab capture, background sampling, automatic stop and cleanup passed on one Windows Chrome session. User confirmed headphone playback sounded normal. This is not macOS acceptance.
-- Product click causal behavior: one normal, user-supervised action showed explain caused a card; the extension now must wait for both `结束讲解` and `弹卡中` and must not second-click. Real automation remains locked.
-- Qianfan screenshots confirmed the final lottery label `确定发起` and persisted configuration on reopening. Real submission and all lottery-blocking/result states remain untested; real lottery write remains locked.
-
-Not passed: human ASR accuracy, actual lottery submission, long background timing, minimized/sleep behavior, macOS, broad live-session identity semantics. Never describe this snapshot as fully production-accepted.
+- Windows 单元测试 41 项通过。隔离 Chrome 的模拟中控测试 28 项通过，覆盖恢复草稿、绑定门控、抽奖窗口、配置变化和重复任务。
+- 交付目录在隔离 Chrome 中通过本地合成音频端到端验证。编号 1、2、19 和简称「银链」触发模拟讲解。重复口令未再次点击，停止后释放音频和模型。长简称「秋日小雏菊」有漏字，出现「换秋日小雏」时未点击。
+- 模拟页面的定时抽奖在目标时间后 559 毫秒被记录为到期。插件打开模拟抽奖窗口，核对配置，只点击一次。已有的 Windows 实播报告记录到定时触发延迟 862 毫秒，旧版因窗口未出现而跳过提交。
+- 模型文件和词表共 26,355,706 字节。一次 Windows 隔离 Chrome 短测中，加载后全部 Chrome 进程工作集总量增加约 157 MiB，静音段 CPU 为单核的约 14%，短语音段约 38%。测量包含浏览器与模拟页，无法据此推断扩展独占资源或长期占用。
+- 此前在 Windows 实播确认过大屏捕获和耳机播放。最终版本的真人语音到千帆真实讲解、监督抽奖、长时后台调度和 macOS 仍待验收。没有可用于估算真人准确率的代表性样本。

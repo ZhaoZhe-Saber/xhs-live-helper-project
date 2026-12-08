@@ -32,10 +32,26 @@ export function parseCommand(raw,products,{preview=false}={}){
   const num=target.match(/^([0-9零〇一二两三四五六七八九十百千]+)(?:号(?:链接)?)?$/);
   let matches;
   if(num){const n=chineseNumber(num[1]);matches=products.filter(p=>p.seq===n);if(!matches.length)return {type:'none',reason:'missing-number',number:n};}
-  else matches=products.filter(p=>[p.name,...p.aliases||[]].some(a=>normalize(a)===target));
+  else {
+    matches=products.filter(p=>[p.name,...p.aliases||[]].some(a=>normalize(a)===target));
+    const numbered=new Set(matches.filter(p=>p.id&&Number.isInteger(p.seq)&&p.seq>0).map(p=>p.id));
+    matches=matches.filter(p=>p.seq||!numbered.has(p.id));
+  }
   if(matches.length!==1)return {type:'none',reason:matches.length?'ambiguous':'no-match'};
-  if(!matches[0].id)return {type:'none',reason:'missing-id'};
-  return {type:'switch',product:{id:matches[0].id,seq:matches[0].seq,name:matches[0].name},text:s};
+  const {id,seq,name}=matches[0];
+  if(!id||!Number.isInteger(seq)||seq<1||!name)return {type:'none',reason:'incomplete-product',number:seq};
+  // A pinned/hot card may show the same item without a link number. It is
+  // not an addressable row. Two numbered rows must never share an ID.
+  if(products.some(p=>p!==matches[0]&&Number.isInteger(p.seq)&&p.seq>0&&(p.id===id||p.seq===seq)))return {type:'none',reason:'ambiguous'};
+  return {type:'switch',product:{id,seq,name},text:s};
+}
+export function commandHint(result){
+  switch(result.reason){
+    case 'missing-number':return `已听到换到${result.number}号，当前中控列表未读到这个编号。请在中控显示该商品。`;
+    case 'incomplete-product':return `已识别商品口令，${result.number?`${result.number}号`:'目标商品'}缺少编号、名称或商品ID，已跳过。`;
+    case 'ambiguous':return '商品编号、ID或简称重复，已跳过。请核对中控商品或改用唯一简称。';
+    default:return '没有匹配到商品。请核对「最近商品指令」，或请主播改说「换到 X 号」。';
+  }
 }
 export class Deduper{
   constructor(){this.last='';this.at=0;}
@@ -91,5 +107,6 @@ export function gate(binding,session,control,screen,now=Date.now()){
   if(screen.room!==session.room||control.startLabel!==session.startLabel)return '直播场次发生变化，已停止。请重新核验本场。';
   if(control.live!=='live'||screen.live!=='live')return '无法确认正在直播，自动操作已停止。请查看直播状态。';
   if(session.account!==binding.account)return '本场账号核验失效，请重新确认。';
+  if((session.controlBoot&&control.boot!==session.controlBoot)||(session.screenBoot&&screen.boot!==session.screenBoot))return '页面已刷新，请重新确认本场。';
   return null;
 }
