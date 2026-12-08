@@ -1,0 +1,23 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate} from '../extension/core.js';
+const products=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',aliases:['银链','复古银链']},{seq:35,id:'ear35',name:'复古耳环',aliases:['耳环']}];
+for(const[s,v]of Object.entries({'十九':19,'三十五':35,'一百零二':102,'二〇二':202,'两百':200,'19':19,'十':10,'九百九十九':999}))test('数字 '+s,()=>assert.equal(chineseNumber(s),v));
+for(const text of ['换到19号','换到十九号','换银链','切到复古银链'])test('有效口令 '+text,()=>assert.equal(parseCommand(text,products).product?.id,'silver19'));
+for(const text of ['19号链接非常好看','不要换到19号','换到19号或者35号','这款复古耳环好看','换银链很好看','恢复弹性很好','先别暂停弹卡'])test('不误触 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
+test('简称冲突阻断',()=>{const p=[...products,{seq:3,id:'another',name:'另一条链',aliases:['银链']}];assert.ok(productConflicts(p).length);assert.equal(parseCommand('换银链',p).type,'none');});
+test('完整商品名',()=>assert.equal(parseCommand('换RORF轻奢复古银色锁骨链',products).product.id,'silver19'));
+test('不把ID当序号',()=>assert.equal(parseCommand('换到silver19',products).type,'none'));
+test('控制口令',()=>{for(const[s,t]of [['暂停弹卡','pause'],['恢复弹卡','resume'],['停止自动操作','stop']])assert.equal(parseCommand(s,products).type,t);});
+test('重复去重',()=>{const d=new Deduper(),c=parseCommand('换银链',products);assert.equal(d.accept(c,10000),true);assert.equal(d.accept(c,10100),false);assert.equal(d.accept(c,14000),true);});
+test('上海星期四跳过',()=>{const from=Date.parse('2026-12-10T00:00:00+08:00'),to=from+86400000-1;assert.equal(occurrences(defaultRules(),from,to).length,0);});
+test('自由星期时间与重叠去重',()=>{const at=Date.parse('2026-12-07T18:31:00+08:00');const rules=[{id:'a',days:[1],time:'18:31',enabled:true},{id:'b',days:[1],time:'18:31',enabled:true}];assert.equal(occurrences(rules,at-1,at).length,1);});
+test('下一次严格晚于现在',()=>{const at=Date.parse('2026-12-07T19:00:00+08:00');assert.ok(nextSlots(defaultRules(),at)[0].at>at);});
+test('错过不补发／重启不补发／同点不重复',()=>{const at=Date.parse('2026-12-07T19:00:00+08:00'),r=defaultRules();const c=new Clock(at-1000);assert.equal(c.due(r,at+100).length,1);assert.equal(c.due(r,at+200).length,0);const late=new Clock(at-10000);assert.equal(late.due(r,at+1)[0].missed,true);const restarted=new Clock(at+1);assert.equal(restarted.due(r,at+500).length,0);});
+test('新指令取消旧任务且不偷锁',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);let release;const a=q.pump(async(_,cancelled)=>{await new Promise(r=>release=r);assert.equal(cancelled(),true);return{ok:true};});q.switchTo(products[1]);assert.equal(await q.pump(()=>{throw Error('并发');}),undefined);release();await a;assert.equal(q.current,null);await q.pump(async t=>{assert.equal(t.product.id,'ear35');return{ok:true};});assert.equal(q.current.id,'ear35');});
+test('抽奖优先，期间只留最新商品，暂停状态保留',async()=>{const q=new TaskQueue();q.start();q.paused=true;q.switchTo(products[0]);q.lottery({id:'x'});await q.pump(async t=>{assert.equal(t.kind,'lottery');q.switchTo(products[1]);return{ok:true};});assert.equal(q.paused,true);await q.pump(async t=>{assert.equal(t.product.id,'ear35');return{ok:true};});assert.equal(await q.pump(()=>{throw Error('paused');}),undefined);});
+test('全局停止终止全部任务',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);q.lottery({});q.stop();assert.equal(q.pendingSwitch,null);assert.equal(q.pendingLottery,null);assert.equal(await q.pump(()=>{}),undefined);});
+test('直播门控停止及未知身份均禁止',()=>{const b={account:'a'},s={account:'a',room:'123456789012345678',startLabel:'开播时间x'},c={at:100,account:'a',live:'live',startLabel:s.startLabel},p={at:100,room:s.room,live:'live'};assert.equal(gate(b,s,c,p,200),null);for(const patch of [{live:'offline'},{account:null},{startLabel:'new'},{at:-10000}])assert.ok(gate(b,s,{...c,...patch},p,200));assert.ok(gate(b,s,c,{...p,room:'new'},200));});
+test('抽奖期间新商品不取消已持有的抽奖锁',async()=>{const q=new TaskQueue();q.start();q.lottery({});await q.pump(async(t,cancelled)=>{q.switchTo(products[0]);assert.equal(cancelled(),false);q.stop();assert.equal(cancelled(),true);});});
+
+test('试运行商品任务不设置当前商品',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);await q.pump(async()=>({ok:true,dry:true}));assert.equal(q.current,null);});
+test('新口令取消当前任务但保留最新待办',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);let unlock;const work=q.pump(async(_,cancelled)=>{await new Promise(r=>unlock=r);assert.equal(cancelled(),true);return{ok:false,cancelled:true};});q.switchTo(products[1]);unlock();await work;assert.equal(q.pendingSwitch.id,'ear35');await q.pump(async t=>({ok:true,dry:true,seen:t.product.id}));assert.equal(q.current,null);});

@@ -1,0 +1,1 @@
+export default Object.freeze({productClicks:false,lotteryClicks:false,reason:"验收候选版：真实点击锁定；没有通用解锁开关。"});
