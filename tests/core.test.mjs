@@ -1,11 +1,31 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate} from '../extension/core.js';
+import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,suggestAliases,aliasConflicts} from '../extension/core.js';
 const products=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',aliases:['银链','复古银链']},{seq:35,id:'ear35',name:'复古耳环',aliases:['耳环']}];
 for(const[s,v]of Object.entries({'十九':19,'三十五':35,'一百零二':102,'二〇二':202,'两百':200,'19':19,'十':10,'九百九十九':999}))test('数字 '+s,()=>assert.equal(chineseNumber(s),v));
 for(const text of ['换到19号','换到十九号','换银链','切到复古银链'])test('有效口令 '+text,()=>assert.equal(parseCommand(text,products).product?.id,'silver19'));
 for(const text of ['19号链接非常好看','不要换到19号','换到19号或者35号','这款复古耳环好看','换银链很好看','恢复弹性很好','先别暂停弹卡'])test('不误触 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
 test('简称冲突阻断',()=>{const p=[...products,{seq:3,id:'another',name:'另一条链',aliases:['银链']}];assert.ok(productConflicts(p).length);assert.equal(parseCommand('换银链',p).type,'none');});
 test('完整商品名',()=>assert.equal(parseCommand('换RORF轻奢复古银色锁骨链',products).product.id,'silver19'));
+const mainAliasProducts=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',mainAlias:'菱花烬语',aliases:['复古银链']},{seq:35,id:'ear35',name:'复古耳环',mainAlias:'小雏菊',aliases:['耳环']}];
+test('主简称参与口令解析与文字预览',()=>{
+  assert.equal(parseCommand('换菱花烬语',mainAliasProducts).product?.id,'silver19');
+  assert.equal(parseCommand('换小雏菊',mainAliasProducts).product?.id,'ear35');
+  assert.equal(parseCommand('菱花烬语',mainAliasProducts,{preview:true}).product?.id,'silver19');
+});
+test('主简称参与近似匹配',()=>{const r=matchProductText('换菱花尽语',mainAliasProducts);assert.equal(r.type,'switch');assert.equal(r.product.id,'silver19');assert.equal(r.mode,'near');});
+test('主简称重复仍判歧义',()=>{const dup=[{seq:1,id:'a',name:'甲',mainAlias:'小雏菊',aliases:[]},{seq:2,id:'b',name:'乙',mainAlias:'小雏菊',aliases:[]}];assert.equal(parseCommand('换小雏菊',dup).reason,'ambiguous');assert.equal(matchProductText('换小雏菊',dup).reason,'ambiguous');});
+test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
+  const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};
+  const auto=[{id:'a',seq:19,...withDefaults('RORF复古耳环')},{id:'b',seq:35,...withDefaults('RORF珍珠耳环')}];
+  assert.deepEqual(aliasConflicts(auto),[]);
+  const explicit=[{id:'a',seq:19,name:'甲',mainAlias:'',aliases:['银链']},{id:'b',seq:35,name:'乙',mainAlias:'',aliases:['银链']}];
+  assert.equal(aliasConflicts(explicit).length,1);
+  assert.equal(aliasConflicts([{id:'a',seq:1,name:'甲',mainAlias:'银链',aliases:[]},{id:'b',seq:2,name:'乙',mainAlias:'',aliases:['银链']}]).length,1);
+});
+test('显式简称与另一商品的自动建议同名不算冲突',()=>{
+  const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};
+  assert.deepEqual(aliasConflicts([{id:'a',seq:19,name:'甲',mainAlias:'',aliases:['耳环']},{id:'b',seq:35,...withDefaults('RORF珍珠耳环')}]),[]);
+});
 test('可用简称和编号做文字预览，语音仍必须有动作词',()=>{
   for(const text of ['银链','十九号','RORF轻奢复古银色锁骨链']){
     assert.equal(parseCommand(text,products,{preview:true}).product.id,'silver19');
@@ -27,6 +47,7 @@ test('上海星期四跳过',()=>{const from=Date.parse('2026-12-10T00:00:00+08:
 test('自由星期时间与重叠去重',()=>{const at=Date.parse('2026-12-07T18:31:00+08:00');const rules=[{id:'a',days:[1],time:'18:31',enabled:true},{id:'b',days:[1],time:'18:31',enabled:true}];assert.equal(occurrences(rules,at-1,at).length,1);});
 test('下一次严格晚于现在',()=>{const at=Date.parse('2026-12-07T19:00:00+08:00');assert.ok(nextSlots(defaultRules(),at)[0].at>at);});
 test('错过不补发／重启不补发／同点不重复',()=>{const at=Date.parse('2026-12-07T19:00:00+08:00'),r=defaultRules();const c=new Clock(at-1000);assert.equal(c.due(r,at+100).length,1);assert.equal(c.due(r,at+200).length,0);const late=new Clock(at-10000);assert.equal(late.due(r,at+1)[0].missed,true);const restarted=new Clock(at+1);assert.equal(restarted.due(r,at+500).length,0);});
+test('后台重启后不重放结果不明的抽奖',()=>{const ledger={a:{status:'claimed'},b:{status:'dispatched'},c:{status:'success'},d:{status:'missed'}};assert.equal(recoverLedger(ledger),2);assert.equal(ledger.a.status,'uncertain-recovered');assert.equal(ledger.b.status,'uncertain-recovered');assert.equal(ledger.c.status,'success');assert.equal(recoverLedger(ledger),0);});
 test('新指令取消旧任务且不偷锁',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);let release;const a=q.pump(async(_,cancelled)=>{await new Promise(r=>release=r);assert.equal(cancelled(),true);return{ok:true};});q.switchTo(products[1]);assert.equal(await q.pump(()=>{throw Error('并发');}),undefined);release();await a;assert.equal(q.current,null);await q.pump(async t=>{assert.equal(t.product.id,'ear35');return{ok:true};});assert.equal(q.current.id,'ear35');});
 test('抽奖优先，期间只留最新商品，暂停状态保留',async()=>{const q=new TaskQueue();q.start();q.paused=true;q.switchTo(products[0]);q.lottery({id:'x'});await q.pump(async t=>{assert.equal(t.kind,'lottery');q.switchTo(products[1]);return{ok:true};});assert.equal(q.paused,true);await q.pump(async t=>{assert.equal(t.product.id,'ear35');return{ok:true};});assert.equal(await q.pump(()=>{throw Error('paused');}),undefined);});
 test('全局停止终止全部任务',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);q.lottery({});q.stop();assert.equal(q.pendingSwitch,null);assert.equal(q.pendingLottery,null);assert.equal(await q.pump(()=>{}),undefined);});

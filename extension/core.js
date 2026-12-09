@@ -1,6 +1,10 @@
 // Pure domain logic; never talks to Chrome or clicks a page.
 export const TZ='Asia/Shanghai';
 export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s，。！？、；：,.!?;:"'“”‘’（）()]/g,'');
+// Every speakable label of one product: full name, the single "main" alias and
+// the extra aliases. Keeping this in one place stops parse/match/conflict
+// checks from silently drifting apart (mainAlias used to be ignored).
+const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
   if(!/^[零〇一二两三四五六七八九十百千]+$/.test(s))return null;
@@ -16,7 +20,7 @@ export function productConflicts(products){
     if(!Number.isInteger(p.seq)||p.seq<1||!p.id||!p.name)errors.push('商品字段不完整，请刷新商品列表。');
     if(seq.has(p.seq)||ids.has(p.id))errors.push('商品序号或ID重复，已禁止操作，请刷新商品列表。');
     seq.add(p.seq);ids.add(p.id);
-    for(const a of new Set([p.name,...(p.aliases||[])].map(normalize).filter(Boolean))){
+    for(const a of new Set(productLabels(p).map(normalize).filter(Boolean))){
       if(aliases.has(a)&&aliases.get(a)!==p.id)errors.push(`简称「${a}」对应多个商品，请修改简称。`);
       aliases.set(a,p.id);
     }
@@ -28,12 +32,12 @@ export function parseCommand(raw,products,{preview=false}={}){
   if(controls[s])return {type:controls[s],text:s};
   const m=s.match(/^(?:切换到|换到|切到|换)(.+)$/);
   if(!s||(!m&&!preview))return {type:'none',reason:'no-action'};
-  const target=(!m||preview&&products.some(p=>[p.name,...(p.aliases||[])].some(a=>normalize(a)===s)))?s:m[1];
+  const target=(!m||preview&&products.some(p=>productLabels(p).some(a=>normalize(a)===s)))?s:m[1];
   const num=target.match(/^([0-9零〇一二两三四五六七八九十百千]+)(?:号(?:链接)?)?$/);
   let matches;
   if(num){const n=chineseNumber(num[1]);matches=products.filter(p=>p.seq===n);if(!matches.length)return {type:'none',reason:'missing-number',number:n};}
   else {
-    matches=products.filter(p=>[p.name,...p.aliases||[]].some(a=>normalize(a)===target));
+    matches=products.filter(p=>productLabels(p).some(a=>normalize(a)===target));
     const numbered=new Set(matches.filter(p=>p.id&&Number.isInteger(p.seq)&&p.seq>0).map(p=>p.id));
     matches=matches.filter(p=>p.seq||!numbered.has(p.id));
   }
@@ -58,8 +62,46 @@ export class Deduper{
   accept(cmd,now=Date.now()){if(cmd.type==='none')return false;const key=[cmd.type,cmd.product?.id,cmd.product?.seq].join(':');if(this.last===key&&now-this.at<3500)return false;this.last=key;this.at=now;return true;}
 }
 export function suggestAliases(name){
-  const clean=String(name).replace(/^[a-zA-Z0-9·.\s]+/,'');
-  return [...new Set([clean.match(/^.{2,5}?(?=轻奢|气质|复古)/)?.[0],...['银链','锁骨链','耳环','耳钉','项链','手链','戒指'].filter(w=>clean.includes(w))].filter(Boolean))].slice(0,3);
+  const clean=String(name).replace(/^[a-zA-Z0-9·.\s]+/,'').replace(/[，,。；;].*$/,'').trim();
+  const words=[...clean.matchAll(/[\u4e00-\u9fff]{2,8}/g)].map(m=>m[0]);
+  return [...new Set([clean.slice(0,5),clean.slice(-3),clean.slice(-2),...words.filter(w=>w.length>=3&&w.length<=5),...['银链','锁骨链','耳环','耳钉','项链','手链','戒指'].filter(w=>clean.includes(w))].filter(w=>w&&w.length>=2&&w.length<=5))].slice(0,6);
+}
+// Conflict report used when the popup saves aliases. Auto-suggested labels are
+// derived from the product name, so duplicates among them must never block a
+// save (two products ending in 「耳环」 both get that suggestion). Only values a
+// human typed still count as conflicts.
+export function aliasConflicts(items){
+  const owner=new Map(),errors=[];
+  for(const p of items){
+    if(!p.id)continue;
+    const auto=new Set(suggestAliases(p.name||'').map(normalize));
+    for(const value of [p.mainAlias,...(p.aliases||[])]){
+      if(!value)continue;
+      const key=normalize(value);
+      if(auto.has(key))continue;
+      const current=owner.get(key);
+      if(current&&current!==p.id)errors.push(`简称「${value}」在不同商品间重复，请修改。`);
+      else owner.set(key,p.id);
+    }
+  }
+  return [...new Set(errors)];
+}
+function soundGroup(c){return /[菱玲铃灵]/.test(c)?'L':/[烬近尽进金]/.test(c)?'J':/[雏除厨初]/.test(c)?'CH':/[菊局橘]/.test(c)?'JU':/[花华画]/.test(c)?'H':/[秋丘球]/.test(c)?'Q':c;}
+function phraseScore(text,label){
+  if(text.includes(label))return 1;
+  const chars=[...text].filter(c=>/[\u4e00-\u9fff]/.test(c));let best=0;
+  for(let n=Math.max(2,label.length-1);n<=Math.min(chars.length,label.length+1);n++)for(let i=0;i+n<=chars.length;i++){
+    const a=chars.slice(i,i+n),b=[...label],dp=Array.from({length:a.length+1},(_,x)=>[x,...Array(b.length).fill(0)]);
+    for(let j=0;j<=b.length;j++)dp[0][j]=j;
+    for(let x=1;x<=a.length;x++)for(let y=1;y<=b.length;y++){const cost=a[x-1]===b[y-1]?0:soundGroup(a[x-1])===soundGroup(b[y-1])?.35:1;dp[x][y]=Math.min(dp[x-1][y]+1,dp[x][y-1]+1,dp[x-1][y-1]+cost);}
+    best=Math.max(best,1-dp[a.length][b.length]/Math.max(a.length,b.length));
+  }
+  return best;
+}
+export function matchProductText(raw,products){
+  const text=normalize(raw),hits=[];
+  for(const p of products){if(!p.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;const labels=productLabels(p).map(normalize).filter(s=>s.length>=3);const score=Math.max(...labels.map(l=>phraseScore(text,l)),0);if(score>=.78)hits.push({product:p,score,mode:score===1?'exact':'near'});}
+  hits.sort((a,b)=>b.score-a.score);if(!hits.length)return {type:'none',reason:'no-match',text};if(hits.length>1&&hits[0].score-hits[1].score<.12)return {type:'none',reason:'ambiguous',text,candidates:hits.slice(0,3)};return {type:'switch',product:{id:hits[0].product.id,seq:hits[0].product.seq,name:hits[0].product.name},text,score:hits[0].score,mode:hits[0].mode};
 }
 export function defaultRules(){return ['19:00','20:00','21:00','22:00'].map((time,i)=>({id:'default-'+i,days:[0,1,2,3,5,6],time,enabled:true}));}
 export function validateRules(rules){
@@ -109,4 +151,14 @@ export function gate(binding,session,control,screen,now=Date.now()){
   if(session.account!==binding.account)return '本场账号核验失效，请重新确认。';
   if((session.controlBoot&&control.boot!==session.controlBoot)||(session.screenBoot&&screen.boot!==session.screenBoot))return '页面已刷新，请重新确认本场。';
   return null;
+}
+export function recoverLedger(ledger){
+  let recovered=0;
+  for(const item of Object.values(ledger)){
+    if(!['claimed','dispatched'].includes(item.status))continue;
+    item.status='uncertain-recovered';
+    item.message='浏览器或扩展已重启。请检查千帆结果，本次不会补发。';
+    recovered++;
+  }
+  return recovered;
 }

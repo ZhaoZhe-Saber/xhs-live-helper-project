@@ -45,6 +45,7 @@
   }
   function disabled(e){for(let p=e;p&&p!==document.body;p=p.parentElement){if(p.disabled||p.getAttribute('aria-disabled')==='true'||/(?:^|\s)(?:is-)?disabled(?:-btn)?(?:\s|$)/.test(p.className||'')||getComputedStyle(p).pointerEvents==='none')return true;}return false;}
   function hit(e){if(!visible(e)||disabled(e))return false;const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>innerWidth||y>innerHeight)return false;const top=document.elementFromPoint(x,y);return top===e||e.contains(top);}
+  async function bringIntoView(e){try{e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(80);return hit(e);}
   function findLotteryPanel(){
     // Anchor on the exact observed drawer title and exact final button label.
     // Find their nearest common visible ancestor; don't depend on a guessed
@@ -102,8 +103,9 @@
     }
     return null;
   }
-  async function snapshot(full=false){const info=liveInfo();const accountEls=[...document.querySelectorAll('.user-info-wrapper .store-name')].filter(visible);const account=accountEls.length===1?await hash(clean(accountEls[0])):null;
-    const room=new URL(location.href).searchParams.get('roomId');const out={at:Date.now(),boot,...info,account,room:room&&/^[A-Za-z0-9_-]{1,128}$/.test(room)?room:null,path:location.pathname,lottery:lotterySnapshot()};
+  async function snapshot(full=false,lottery=false){const info=liveInfo();const accountEls=[...document.querySelectorAll('.user-info-wrapper .store-name')].filter(visible);const account=accountEls.length===1?await hash(clean(accountEls[0])):null;
+    const room=new URL(location.href).searchParams.get('roomId');const out={at:Date.now(),boot,...info,account,room:room&&/^[A-Za-z0-9_-]{1,128}$/.test(room)?room:null,path:location.pathname};
+    if(lottery)out.lottery=lotterySnapshot();
     if(full){out.products=rows().map(row=>{const p=rowData(row),b=buttons(row);return {...p,explain:b.explain.map(label),card:b.card.map(label)};});out.media=docs().flatMap(d=>[...d.querySelectorAll('video,audio')].map(e=>({tag:e.localName,paused:e.paused,muted:e.muted,readyState:e.readyState})));}
     return out;
   }
@@ -132,21 +134,25 @@
         const panel=findLotteryPanel();
         const fields=panel&&lotteryFields(panel.panel);
         if(m.config&&(!fields||await hash(fields)!==m.config||lotteryFields(panel.panel)!==fields))return {ok:false,skipped:true,message:'千帆抽奖设置与启用时不同，本次未提交。请检查后重新启用。'};
-        if(!deadline()||!panel||!hit(panel.button)||!valid()||findLotteryPanel()?.button!==panel.button||!lotterySnapshot().ready)return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};
+        if(!deadline()||!panel||!await bringIntoView(panel.button)||!valid()||findLotteryPanel()?.button!==panel.button||!lotterySnapshot().ready)return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};
         const button=panel.button;
-        const before=new Set([...document.querySelectorAll('[role="alert"],.ant-message-notice')].map(clean));
+        const feedback='[role="alert"],.ant-message-notice';
+        const before=new Map([...document.querySelectorAll(feedback)].filter(visible).map(e=>[e,clean(e)]));
+        const clickedAt=Date.now();
         button.click();
         for(let i=0;i<20;i++){await sleep(100);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。'};
-          const alerts=[...document.querySelectorAll('[role="alert"],.ant-message-notice')].filter(visible).map(clean).filter(t=>!before.has(t));
-          if(alerts.some(t=>/抽奖发起成功|成功发起抽奖|抽奖已开始/.test(t)))return {ok:true,message:'抽奖页面确认发起成功。'};
+          const alerts=[...document.querySelectorAll(feedback)].filter(e=>visible(e)&&before.get(e)!==clean(e)).map(clean);
+          if(alerts.some(t=>/抽奖发起成功|成功发起抽奖|抽奖已开始/.test(t)))return {ok:true,clickedAt,message:'抽奖页面确认发起成功。'};
           if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。'};
         }return {ok:false,uncertain:true,message:'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
       }
-      let matches=rows().filter(r=>{const p=rowData(r);return p.seq&&(p.id===m.product.id||p.seq===m.product.seq);});if(matches.length!==1||rowData(matches[0]).id!==m.product.id)return {ok:false,skipped:true,message:'目标编号或商品ID不唯一，本次未点击。'};
-      let row=matches[0],p=rowData(row);if(p.seq!==m.product.seq)throw Error('商品序号已变化，旧任务已取消。请重新说当前编号。');
+      const matches=rows().map(row=>({row,p:rowData(row)})).filter(({p})=>p.seq&&(p.id===m.product.id||p.seq===m.product.seq));
+      const matched=matches.length===1?matches[0]:null;
+      if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:'目标商品已变化或编号不唯一，本次未点击。请核对中控后再说一次。'};
+      const {row,p}=matched;
       const b=buttons(row),c=m.kind==='switch'?b.explain:b.card;if(c.length!==1)return {ok:false,skipped:true,message:`${p.seq}号${m.kind==='switch'?'讲解':'弹卡'}按钮${c.length?'不唯一':'未读到'}，本次未点击。`};
-      if(m.kind==='card'&&(label(c[0])!=='弹卡'||disabled(c[0])))return {ok:true,waiting:true};
       if(m.kind==='card'&&(b.explain.length!==1||!explaining(b.explain[0])))return {ok:false,skipped:true,message:`${p.seq}号已不在讲解，停止该商品循环。`};
+      if(m.kind==='card'&&(label(c[0])!=='弹卡'||disabled(c[0])))return {ok:true,waiting:true};
       if(m.kind==='switch'&&explaining(c[0]))return {ok:true,already:true,dry:!m.allowWrite,message:`${p.seq}号已在讲解，未点击。`};
       if(!m.allowWrite)return {ok:true,dry:true,message:`试运行：${m.kind==='switch'?'讲解':'弹卡'}${p.seq}号，未点击。`};
       if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
@@ -156,10 +162,26 @@
       if(!valid()||current.length!==1||current[0].id!==m.product.id||current[0].seq!==m.product.seq||rowData(row).id!==m.product.id||rowData(row).seq!==m.product.seq||!hit(c[0]))return {ok:false,skipped:true,message:'按钮被遮挡或目标商品发生变化，本次未点击。'};
       if(m.kind==='switch'&&!/^(讲解|开始讲解)$/.test(label(c[0])))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
       if(m.kind==='card'&&label(c[0])!=='弹卡')return {ok:true,waiting:true};
+      if(m.kind==='card'&&(!b.explain[0].isConnected||!explaining(b.explain[0])))return {ok:false,skipped:true,message:'讲解已结束，本次未弹卡。'};
+      const clickedAt=Date.now();
       c[0].click();
-      for(let i=0;i<20;i++){await sleep(100);if(!valid())return {ok:false,message:'任务被停止。'};const next=buttons(row);
-        if(m.kind==='switch'&&next.explain.length===1&&explaining(next.explain[0])&&next.card.length===1&&showingCard(next.card[0]))return {ok:true,cardAutomaticallyShown:true};
-        if(m.kind==='card'&&next.card.length===1&&showingCard(next.card[0]))return {ok:true};
+      for(let i=0;i<20;i++){
+        if(i)await sleep(100);
+        if(!valid())return {ok:false,uncertain:true,message:'点击后页面状态中断。请在中控检查结果。'};
+        let confirmedRow=row;
+        if(!row.isConnected){
+          const updated=rows().filter(candidate=>{
+            const data=rowData(candidate);
+            return data.seq&&(data.seq===p.seq||data.id===p.id);
+          });
+          if(updated.length!==1)continue;
+          confirmedRow=updated[0];
+        }
+        const data=rowData(confirmedRow);
+        if(data.id!==p.id||data.seq!==p.seq)continue;
+        const next=buttons(confirmedRow);
+        if(m.kind==='switch'&&next.explain.length===1&&explaining(next.explain[0])&&next.card.length===1&&showingCard(next.card[0]))return {ok:true,clickedAt,cardAutomaticallyShown:true};
+        if(m.kind==='card'&&next.card.length===1&&showingCard(next.card[0]))return {ok:true,clickedAt};
       }return {ok:false,uncertain:true,message:'讲解后无法同时确认弹卡状态，已停止；不会额外点弹卡或重复讲解。'};
     }finally{busy=false;}
   }
@@ -167,7 +189,7 @@
     if(sender.id!==chrome.runtime.id||m?.to!=='content')return;
     if(m.type==='stop'){armed=null;cancelEpoch++;reply({ok:true});return;}
     (async()=>{
-      if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full)};
+      if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};
       if(m.type==='lottery-config'){
         const panel=findLotteryPanel();
         const fields=panel&&lotterySnapshot().ready?lotteryFields(panel.panel):null;
@@ -175,7 +197,15 @@
       }
       if(m.type==='watch'){if(!heartbeat){heartbeat=setInterval(()=>chrome.runtime.sendMessage({to:'background',type:'heartbeat',boot}).then(r=>{if(!r?.ok){clearInterval(heartbeat);heartbeat=null;armed=null;cancelEpoch++;}}).catch(()=>{clearInterval(heartbeat);heartbeat=null;armed=null;cancelEpoch++;}),1000);}return{ok:true};}
       if(m.type==='unwatch'){clearInterval(heartbeat);heartbeat=null;armed=null;cancelEpoch++;return{ok:true};}
-      if(m.type==='arm'){const s=await snapshot();if(s.live!=='live'||s.account!==m.account||s.startLabel!==m.startLabel)throw Error('当前页面核验失败，未授权。');armed={...m,expires:Date.now()+4000};return{ok:true};}
+      if(m.type==='arm'){
+        const version=cancelEpoch;
+        const s=await snapshot();
+        if(version!==cancelEpoch||s.live!=='live'||s.account!==m.account||s.startLabel!==m.startLabel){
+          throw Error('当前页面核验失败，未授权。');
+        }
+        armed={...m,expires:Date.now()+4000};
+        return {ok:true};
+      }
       if(m.type==='execute')return await execute(m);
       return {ok:false};
     })().then(reply,e=>reply({ok:false,message:e.message}));return true;
