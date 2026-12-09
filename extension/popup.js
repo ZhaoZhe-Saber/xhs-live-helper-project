@@ -81,7 +81,7 @@ function render(){
   $('pause-card').hidden=!products;
   $('pause-card').textContent=r.cardPaused?'恢复重复弹卡':'暂停重复弹卡';
   $('product-mode').textContent=products?(r.cardPaused?'弹卡已暂停':'正在接收口令'):r.listening?'已监听 · 等待开启':'先在大屏开始监听';
-  $('draw-mode').textContent=lottery?`已开启 · ${next.length?formatter.format(next[0].at):'暂无排期'}`:!session?'先确认本场':!next.length?'请保存有效的抽奖时间':'需打开已配置的千帆抽奖窗口';
+  $('draw-mode').textContent=lottery?`已开启 · ${next.length?formatter.format(next[0].at):'暂无排期'}`:!session?'先确认本场':!next.length?'请保存有效的抽奖时间':'将自动打开已配置的抽奖窗口';
   $('product-read').textContent=r.productRead?`读取 ${r.productRead.total} 行${r.productRead.incomplete?`，${r.productRead.incomplete} 行无可用编号或字段` :''}。草稿切页后保留。`:'连接中控后可编辑。';
   $('model-state').textContent=`语音模型 · ${r.model?.state||'待检查'}${r.model?.percent!=null?' '+r.model.percent+'%':''}`;
   $('model').disabled=busy||r.listening||['准备中','下载中','校验并解压'].includes(r.model?.state);

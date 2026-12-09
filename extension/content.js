@@ -3,7 +3,7 @@
   if(location.origin!=='https://ark.xiaohongshu.com')return;
   const boot=crypto.randomUUID();let armed=null,heartbeat=null,port=null,watching=false,busy=false,cancelEpoch=0,lastCardClickAt=0;
   const clean=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
-  const visible=e=>{if(!e?.isConnected||e.closest('[hidden],[aria-hidden="true"]'))return false;const v=e.ownerDocument.defaultView,s=v.getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0&&r.width>1&&r.height>1;};
+  const visible=e=>{if(!e?.isConnected||e.closest('[hidden],[aria-hidden="true"]'))return false;const win=e.ownerDocument.defaultView;if(win&&win!==window){const frame=win.frameElement;if(!frame||!visible(frame))return false;}const s=win.getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0&&r.width>1&&r.height>1;};
   const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
   function docs(){const out=[document];for(let i=0;i<out.length&&i<4;i++)for(const frame of out[i].querySelectorAll('iframe')){try{if(frame.contentDocument?.body&&out.length<4)out.push(frame.contentDocument);}catch{}}return out;}
   function liveInfo(){
@@ -87,46 +87,50 @@
     return explainingRows.length===1&&explainingRows[0]===row?unique[0]:null;
   }
   function disabled(e){for(let p=e;p&&p!==document.body;p=p.parentElement){if(p.disabled||p.getAttribute('aria-disabled')==='true'||/(?:^|\s)(?:is-)?disabled(?:-btn)?(?:\s|$)/.test(p.className||'')||getComputedStyle(p).pointerEvents==='none')return true;}return false;}
-  function hit(e){if(!visible(e)||disabled(e))return false;const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>innerWidth||y>innerHeight)return false;const top=document.elementFromPoint(x,y);return top===e||e.contains(top);}
+  function hit(e){if(!visible(e)||disabled(e))return false;const doc=e.ownerDocument;if(doc!==document){const frame=doc.defaultView?.frameElement;return frame?hit(frame):false;}const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>innerWidth||y>innerHeight)return false;const top=document.elementFromPoint(x,y);return top===e||e.contains(top);}
   async function bringIntoView(e){try{e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(80);return hit(e);}
+  const LOTTERY_TITLES=new Set(['直播抽奖','发起抽奖']);
+  const LOTTERY_FINAL='确定发起';
+  const LOTTERY_LABELS=['参与条件设置','奖品类型','抽奖口令','奖品名称','奖品个数','抽奖时间','过滤设置'];
   function findLotteryPanel(){
-    // Anchor on the exact observed drawer title and exact final button label.
-    // Find their nearest common visible ancestor; don't depend on a guessed
-    // vendor CSS class and don't fall back to a whole-page button search.
-    const titleLabels=new Set(['直播抽奖','发起抽奖']);
-    const titles=[...document.querySelectorAll('h1,h2,h3,h4,[role="heading"],div,span')].filter(e=>visible(e)&&titleLabels.has(clean(e)));
-    const candidates=[...document.querySelectorAll('button,[role="button"],a,[class*="btn"],[class*="button"],[tabindex]')].filter(e=>visible(e)&&clean(e)==='确定发起');
-    const finals=candidates.filter(e=>!candidates.some(other=>other!==e&&other.contains(e)));
+    // Search the control page and every same-origin iframe. The vendor may mount
+    // the draw drawer in the top document or lazy-load it inside an iframe.
+    const titles=[],finals=[];
+    for(const doc of docs()){
+      titles.push(...[...doc.querySelectorAll('h1,h2,h3,h4,[role="heading"],div,span')].filter(e=>visible(e)&&LOTTERY_TITLES.has(clean(e))));
+      const candidates=[...doc.querySelectorAll('button,[role="button"],a,[class*="btn"],[class*="button"],[tabindex]')].filter(e=>visible(e)&&clean(e)===LOTTERY_FINAL);
+      finals.push(...candidates.filter(e=>!candidates.some(other=>other!==e&&other.contains(e))));
+    }
     const panels=[];
     for(const title of titles)for(const button of finals){
-      if(title===button||title.contains(button)||button.contains(title))continue;
+      if(title.ownerDocument!==button.ownerDocument||title===button||title.contains(button)||button.contains(title))continue;
       let panel=title.parentElement;
-      for(let depth=0;panel&&panel!==document.body&&depth<12;depth++,panel=panel.parentElement){
+      for(let depth=0;panel&&panel!==title.ownerDocument.documentElement&&depth<12;depth++,panel=panel.parentElement){
         if(!panel.contains(button))continue;
-        if(finals.filter(e=>panel.contains(e)).length===1&&clean(panel).length<=1200)panels.push({panel,title,button});
+        if(finals.filter(e=>panel.contains(e)).length===1&&clean(panel).length<=1600)panels.push({panel,title,button,doc:title.ownerDocument,where:panel.ownerDocument===document?'top':'iframe'});
         break;
       }
     }
     const unique=[...new Map(panels.map(x=>[x.panel,x])).values()];
-    if(finals.length===1&&unique.length){
-      return unique.find(x=>unique.every(y=>y.panel.contains(x.panel)))||null;
-    }
+    if(finals.length===1&&unique.length)return unique.find(x=>unique.every(y=>y.panel.contains(x.panel)))||null;
     return null;
+  }
+  function finalVisible(){
+    return docs().some(doc=>[...doc.querySelectorAll('button,[role="button"],a,span,div')].some(e=>visible(e)&&clean(e)===LOTTERY_FINAL));
   }
   function lotterySnapshot(){
     const found=findLotteryPanel();
     if(!found){
-      const finalVisible=[...document.querySelectorAll('button,[role="button"],a,span,div')].some(e=>visible(e)&&clean(e)==='确定发起');
-      return {ready:false,finalVisible,reason:finalVisible?'已读到「确定发起」文字，但无法确认所属抽奖窗口，未执行。':'中控未读到「确定发起」。请打开千帆的直播抽奖窗口。'};
+      const visibleFinal=finalVisible();
+      return {ready:false,finalVisible:visibleFinal,location:'none',reason:visibleFinal?'已读到「确定发起」文字，但无法确认所属抽奖窗口，未执行。':'中控未读到「确定发起」。请打开千帆的直播抽奖窗口。'};
     }
     const {panel,button}=found,txt=clean(panel),blocking=/抽奖进行中|等待开奖|尚未开奖|上一场抽奖.*未/.test(txt);
-    const labels=['参与条件设置','奖品类型','抽奖口令','奖品名称','奖品个数','抽奖时间','过滤设置'];
-    const configPresent=labels.every(label=>txt.includes(label));
+    const configPresent=LOTTERY_LABELS.every(label=>txt.includes(label));
     const reason=blocking?'上一场抽奖尚未结束，本次已跳过。':
       !configPresent?'无法确认千帆抽奖配置仍完整，已跳过；请先在千帆检查。':
       disabled(button)?'「确定发起」按钮不可用，已跳过；请检查千帆配置。':
       !hit(button)?'「确定发起」按钮未在可点击位置，已跳过；请检查抽奖窗口。':'';
-    return {ready:!reason,blocking,configPresent,buttonLabel:clean(button),reason};
+    return {ready:!reason,blocking,configPresent,buttonLabel:clean(button),location:found.where,reason};
   }
   function lotteryFields(panel){
     // Compare the configured form without ever returning field values.
@@ -135,16 +139,63 @@
     return fields.length?JSON.stringify(values):null;
   }
   function lotteryLauncher(){
-    const headings=[...document.querySelectorAll('h2,h3,h4,div,span')].filter(e=>!e.childElementCount&&label(e)==='营销工具'&&visible(e));
-    if(headings.length!==1)return null;
-    for(let area=headings[0].parentElement,depth=0;area&&area!==document.body&&depth<4;area=area.parentElement,depth++){
-      if(!/主播发券|限时秒杀/.test(clean(area)))continue;
-      const launchers=controls(area,'button,[role="button"],a,[tabindex]',t=>t==='直播抽奖');
-      if(launchers.length)return launchers.length===1?launchers[0]:null;
-      const labels=controls(area,'div,span',t=>t==='直播抽奖');
-      return labels.length===1?labels[0]:null;
+    const heads=[];
+    for(const doc of docs())heads.push(...[...doc.querySelectorAll('h2,h3,h4,div,span')].filter(e=>!e.childElementCount&&/^营销工具$/.test(label(e))&&visible(e)));
+    const all=[];
+    for(const doc of docs()){
+      const nodes=[...doc.querySelectorAll('button,[role="button"],a,[tabindex],div,span')].filter(e=>visible(e)&&/^直播抽奖$/.test(label(e)));
+      for(const node of nodes){
+        const clickable=node.closest('button,[role="button"],a,[tabindex],[onclick],[class*="btn"],[class*="button"]')||(getComputedStyle(node).cursor==='pointer'?node:null);
+        if(clickable&&!all.includes(clickable))all.push(clickable);
+      }
     }
-    return null;
+    if(!all.length)return null;
+    const unique=all.filter(e=>!all.some(other=>other!==e&&e.contains(other)));
+    if(unique.length===1)return unique[0];
+    const near=unique.filter(e=>heads.some(h=>h.ownerDocument===e.ownerDocument&&h.parentElement&&(h.parentElement===e.parentElement||h.parentElement.contains(e))));
+    return near.length===1?near[0]:null;
+  }
+  async function waitForLotteryPanel(timeout=7000){
+    const until=Date.now()+timeout;
+    while(Date.now()<until){const panel=findLotteryPanel();if(panel)return panel;await sleep(150);}
+    return findLotteryPanel();
+  }
+  async function openLotteryPanel(){
+    const existing=findLotteryPanel();
+    if(existing)return {opened:false,panel:existing,where:existing.where};
+    const launcher=lotteryLauncher();
+    if(!launcher)return {opened:false,error:'未找到「直播抽奖」入口。请确认中控「营销工具」已加载。'};
+    if(!hit(launcher)){try{launcher.scrollIntoView({block:'center',behavior:'instant'});}catch{}await sleep(150);}
+    if(!hit(launcher))return {opened:false,error:'「直播抽奖」入口不可点击，请检查页面遮挡。'};
+    launcher.click();
+    const panel=await waitForLotteryPanel(7000);
+    return panel?{opened:true,panel,where:panel.where}:{opened:true,error:'已点击「直播抽奖」，但 7 秒内未读到抽奖窗口。若浏览器新开了标签页，本版本暂不会操作新标签页，请查看插件日志确认窗口位置。'};
+  }
+  async function closeLotteryPanel(){
+    const found=findLotteryPanel();
+    if(!found)return true;
+    const {panel,doc}=found;
+    const closeSelector='[aria-label*="关闭"],[title*="关闭"],[class*="close"],[class*="Close"]';
+    const closeRe=/关闭|取消|×|✕|╳|✖/;
+    const candidates=[...panel.querySelectorAll(`button,[role="button"],a,${closeSelector}`)].filter(e=>visible(e)&&(closeRe.test(label(e))||e.matches(closeSelector)));
+    const target=candidates.find(e=>hit(e));
+    if(target){target.click();await sleep(300);}
+    if(!findLotteryPanel())return true;
+    try{doc.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));}catch{}
+    await sleep(300);
+    return !findLotteryPanel();
+  }
+  function lotteryFeedbackBefore(){
+    const map=new Map();
+    for(const doc of docs())for(const e of [...doc.querySelectorAll('[role="alert"],.ant-message-notice')].filter(visible))map.set(e,clean(e));
+    return map;
+  }
+  function lotteryFeedbackSince(before){
+    const alerts=[];
+    for(const doc of docs())for(const e of [...doc.querySelectorAll('[role="alert"],.ant-message-notice')].filter(visible)){
+      const text=clean(e);if(before.get(e)!==text)alerts.push(text);
+    }
+    return alerts;
   }
   async function snapshot(full=false,lottery=false){const info=liveInfo();const accountEls=[...document.querySelectorAll('.user-info-wrapper .store-name')].filter(visible);const account=accountEls.length===1?await hash(clean(accountEls[0])):null;
     const room=new URL(location.href).searchParams.get('roomId');const out={at:Date.now(),boot,...info,account,room:room&&/^[A-Za-z0-9_-]{1,128}$/.test(room)?room:null,path:location.pathname};
@@ -160,16 +211,27 @@
     if(!valid())throw Error('直播状态或本场标识失效，已停止。');
     busy=true;
     try{
+      if(m.kind==='lottery-open'){
+        const pending=docs().some(doc=>[...doc.querySelectorAll('span,div,p')].some(e=>!e.childElementCount&&/^(抽奖进行中|等待开奖|尚未开奖)$/.test(label(e))&&visible(e)));
+        if(pending)return {ok:false,message:'上一场抽奖尚未结束，本次未打开抽奖窗口。'};
+        const hadPanel=!!findLotteryPanel();
+        if(!hadPanel){
+          const opened=await openLotteryPanel();
+          if(opened.error)return {ok:false,message:opened.error};
+        }
+        const l=lotterySnapshot(),panel=findLotteryPanel();
+        const digest=panel&&l.ready?await hash(lotteryFields(panel.panel)):null;
+        const closed=m.closeAfter&&!hadPanel?await closeLotteryPanel():false;
+        return {ok:Boolean(digest),digest,ready:l.ready,opened:!hadPanel,closed,where:panel?.where||l.location||'none',message:digest?'':(l.reason||'无法读取抽奖配置。')};
+      }
       if(m.kind==='lottery'){
         const deadline=()=>!m.deadline||Date.now()<m.deadline;
-        const pending=[...document.querySelectorAll('span,div,p')].some(e=>!e.childElementCount&&/^(抽奖进行中|等待开奖|尚未开奖)$/.test(label(e))&&visible(e));
+        const pending=docs().some(doc=>[...doc.querySelectorAll('span,div,p')].some(e=>!e.childElementCount&&/^(抽奖进行中|等待开奖|尚未开奖)$/.test(label(e))&&visible(e)));
         if(pending)return {ok:false,skipped:true,message:'上一场抽奖尚未结束，本次已跳过。'};
-        if(m.allowWrite&&armed.lotteryAccepted&&m.openIfClosed&&deadline()&&!findLotteryPanel()&&!lotterySnapshot().finalVisible){
-          const launcher=lotteryLauncher();
-          if(launcher&&hit(launcher)&&valid()){
-            launcher.click();
-            for(let i=0;i<10&&!findLotteryPanel()&&valid()&&deadline();i++)await sleep(100);
-          }
+        const hadPanel=!!findLotteryPanel();
+        if(m.allowWrite&&armed.lotteryAccepted&&m.openIfClosed&&deadline()&&!hadPanel&&!finalVisible()){
+          const opened=await openLotteryPanel();
+          if(opened.error)return {ok:false,skipped:true,message:opened.error};
         }
         const l=lotterySnapshot();if(!l.ready)return {ok:false,skipped:true,message:l.reason};
         if(!m.allowWrite)return {ok:true,dry:true,message:'试运行：找到「确定发起」按钮及配置标签；没有点击。'};
@@ -179,13 +241,16 @@
         if(m.config&&(!fields||await hash(fields)!==m.config||lotteryFields(panel.panel)!==fields))return {ok:false,skipped:true,message:'千帆抽奖设置与启用时不同，本次未提交。请检查后重新启用。'};
         if(!deadline()||!panel||!await bringIntoView(panel.button)||!valid()||findLotteryPanel()?.button!==panel.button||!lotterySnapshot().ready)return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};
         const button=panel.button;
-        const feedback='[role="alert"],.ant-message-notice';
-        const before=new Map([...document.querySelectorAll(feedback)].filter(visible).map(e=>[e,clean(e)]));
+        const before=lotteryFeedbackBefore();
         const clickedAt=Date.now();
         button.click();
-        for(let i=0;i<20;i++){await sleep(100);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。'};
-          const alerts=[...document.querySelectorAll(feedback)].filter(e=>visible(e)&&before.get(e)!==clean(e)).map(clean);
-          if(alerts.some(t=>/抽奖发起成功|成功发起抽奖|抽奖已开始/.test(t)))return {ok:true,clickedAt,message:'抽奖页面确认发起成功。'};
+        for(let i=0;i<25;i++){await sleep(100);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。'};
+          const alerts=lotteryFeedbackSince(before);
+          if(alerts.some(t=>/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(t))){
+            const where=panel.where==='iframe'?'iframe 内':'当前页面';
+            const closed=await closeLotteryPanel();
+            return {ok:true,clickedAt,closed,where:panel.where,message:closed?`抽奖页面确认发起成功，已自动关闭窗口（${where}）。`:`抽奖页面确认发起成功（${where}）。`};
+          }
           if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。'};
         }return {ok:false,uncertain:true,message:'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
       }
@@ -296,7 +361,7 @@
         if(version!==cancelEpoch||s.live!=='live'||s.account!==m.account||s.startLabel!==m.startLabel){
           throw Error('当前页面核验失败，未授权。');
         }
-        armed={...m,expires:Date.now()+4000};
+        armed={...m,expires:Date.now()+Math.min(20000,Math.max(4000,Number(m.ttl)||4000))};
         return {ok:true};
       }
       if(m.type==='execute')return await execute(m);

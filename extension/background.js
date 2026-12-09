@@ -222,7 +222,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(task.kind==='lottery'){
     const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
     entry.status='dispatched';await save();if(cancelled())return{ok:false};
-    const res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+5000,config:liveLottery?permit.lotteryConfig:null});
+    const res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+15000,config:liveLottery?permit.lotteryConfig:null});
     entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
     if(!res||res.uncertain)await shutdown('抽奖结果不明，所有任务已停止。请人工检查，程序不重试。');return res;
   }
@@ -417,9 +417,23 @@ async function dispatch(m){await init();switch(m.type){
     if(version!==epoch)throw Error('操作已停止，请重新确认本场。');
     const error=gate(state.binding,r.session,control,screen);if(error)throw Error(error);
     if(lottery&&!nextSlots(state.rules).length)throw Error('请先在「抽奖时间」保存至少一条启用的时间。');
-    if(lottery&&!control.lottery?.ready)throw Error(control.lottery?.reason||'请在中控打开已配置的抽奖窗口，再启用定时抽奖。');
-    const lotteryConfig=lottery?(await message(r.controlTab,{type:'lottery-config'}))?.digest:null;
-    if(lottery&&!lotteryConfig)throw Error('无法核对已填写的抽奖字段，未启用定时抽奖。');
+    let lotteryConfig=null,lotteryWhere='none';
+    if(lottery){
+      // Enabling must not require the host to open the draw drawer. Open it once,
+      // read the configured fields, store the digest, then close it again.
+      const current=lottery?(await snap(r.controlTab,false,true))?.lottery:null;
+      if(current?.ready){lotteryConfig=(await message(r.controlTab,{type:'lottery-config'}))?.digest;lotteryWhere=current.location||'top';}
+      if(!lotteryConfig){
+        const token=crypto.randomUUID();
+        const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:r.session.startLabel,lotteryAccepted:false,productsAccepted:false,ttl:20000});
+        if(!auth?.ok)throw Error('抽奖窗口授权失败，请检查中控页面。');
+        const prep=await message(r.controlTab,{type:'execute',kind:'lottery-open',token,boot:r.session.controlBoot,allowWrite:true,closeAfter:true});
+        if(!prep?.ok)throw Error(prep?.message||'无法自动打开抽奖窗口，请检查「营销工具 → 直播抽奖」。');
+        lotteryConfig=prep.digest;lotteryWhere=prep.where||'none';
+      }
+      if(!lotteryConfig)throw Error('无法核对已填写的抽奖字段，未启用定时抽奖。');
+      await log(`抽奖窗口已自动核对，位置：${lotteryWhere==='iframe'?'iframe 内':lotteryWhere==='top'?'当前页面':'未识别'}。`);
+    }
     if(!r.enabled)await start();
     if(version!==epoch||!r.enabled||(products&&!r.listening))throw Error('操作已停止，未启用。');
     const previous=r.liveWrites||{};

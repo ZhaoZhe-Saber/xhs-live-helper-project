@@ -4,7 +4,7 @@ let ctx,popup,control,screen,cdp,id;const cases=[];let fixture='';
 async function test(name,fn){console.log('TEST',name);let timer;try{await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('test timeout')),80000);})]);cases.push({name,pass:true});console.log('PASS',name);}catch(e){cases.push({name,pass:false,error:String(e)});console.error('FAIL',name,e);}finally{clearTimeout(timer);}}
 const product=(seq,id)=>`<div class="goods-card"><div class="goods-card__info-row"><input class="d-text" value="${seq}"><section><span class="product-name">复古银链${seq}号项链</span><span>商品ID：${id}</span></section></div><div class="goods-card__action-row"><button onclick="this.textContent='结束讲解';this.nextElementSibling.textContent='弹卡中 (15s)';window.clicks++">讲解</button><div class="goods-card__action-btn" onclick="this.textContent='弹卡中 (15s)';window.clicks++">弹卡</div></div></div>`;
 const css='<style>body{width:1250px}.goods-card{padding:10px;border:1px solid #ccc}.goods-card__info-row,.goods-card__action-row{display:flex;gap:12px}.product-name{display:block;width:500px}input{width:34px}.goods-card__action-btn,button{padding:10px;display:inline-block}#dialog{padding:10px;position:fixed;top:450px;left:300px;background:white}</style>';
-const html=()=>`<!doctype html><meta charset="utf-8">${css}<div class="user-info-wrapper"><span class="store-name">测试店铺</span></div><header><span id="liveText">已开播2分10秒</span><span>开播时间12月1日00:00:00</span></header>${product(19,'abcdef000019')}${product(35,'abcdef000035')}<aside id="dialog" class="qianfan-lottery-drawer"><h2>直播抽奖</h2><p>参与条件设置　奖品类型　抽奖口令　奖品名称　奖品个数　抽奖时间　过滤设置</p><input id="prize" value="用户已配置奖品"><button id="lottery" onclick="window.lotteryClicks++;const el=document.createElement('div');el.setAttribute('role','alert');el.textContent='抽奖发起成功';document.body.append(el)">确定发起</button></aside><script>window.clicks=0;window.lotteryClicks=0;</script>`;
+const html=()=>`<!doctype html><meta charset="utf-8">${css}<div class="user-info-wrapper"><span class="store-name">测试店铺</span></div><header><span id="liveText">已开播2分10秒</span><span>开播时间12月1日00:00:00</span></header>${product(19,'abcdef000019')}${product(35,'abcdef000035')}<aside id="dialog" class="qianfan-lottery-drawer"><h2>直播抽奖</h2><p>参与条件设置　奖品类型　抽奖口令　奖品名称　奖品个数　抽奖时间　过滤设置</p><input id="prize" value="用户已配置奖品"><button id="lottery" onclick="window.lotteryClicks++;const el=document.createElement('div');el.setAttribute('role','alert');el.textContent='抽奖发起成功';document.body.append(el)">确定发起</button><button id="lottery-close" aria-label="关闭" onclick="document.getElementById('dialog').hidden=true">关闭</button></aside><script>window.clicks=0;window.lotteryClicks=0;</script>`;
 async function message(type,data={}){return popup.evaluate(m=>chrome.runtime.sendMessage({to:'background',...m}),{type,...data});}
 async function targetId(page){const c=await ctx.newCDPSession(page);const r=await c.send('Target.getTargetInfo');await c.detach();return r.targetInfo.targetId;}
 async function tabId(page){return popup.evaluate(async url=>(await chrome.tabs.query({})).find(t=>t.url===url)?.id,page.url());}
@@ -122,7 +122,7 @@ try{
  });
  await test('observed 确定发起 drawer is found without depending on a dialog role or vendor class',async()=>{
    const r=await message('lottery-check');assert.equal(r.ok,true,r.message);
-   assert.equal(r.data.lottery.ready,true);assert.equal(r.data.lottery.buttonLabel,'确定发起');
+   assert.equal(r.data.lottery.ready,true);assert.equal(r.data.lottery.buttonLabel,'确定发起');assert.equal(r.data.lottery.location,'top');
    assert.equal(r.data.clicked,false);assert.equal(await control.evaluate(()=>lotteryClicks),0);
  });
  await test('missing existing draw configuration field causes safe skip',async()=>{
@@ -165,19 +165,35 @@ try{
      document.body.insertAdjacentHTML('beforeend','<section><h3>营销工具</h3><button>主播发券</button><button>限时秒杀</button><button id="launcher"><span>直播抽奖</span></button></section>');
      document.querySelector('#launcher').onclick=()=>{document.querySelector('#dialog').hidden=false;window.drawerOpens=(window.drawerOpens||0)+1;};
    });
+   await control.locator('#dialog').evaluate(e=>e.hidden=true);
    await popup.locator('#enable-lottery').click();
    await popup.waitForFunction(()=>document.getElementById('draw-mode').textContent.includes('已开启'));
    assert.equal((await message('state')).data.runtime.listening,false);
-   await control.locator('#dialog').evaluate(e=>e.hidden=true);
+   assert.equal(await control.evaluate(()=>drawerOpens),1,'enable should auto-open the drawer once');
+   assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'enable should close the drawer after reading config');
    console.log('CLOCK wait ms',at-Date.now());await popup.waitForTimeout(Math.max(0,at-Date.now())+2400);
    const state=(await message('state')).data;const tasks=Object.values(state.ledger).filter(x=>x.at===at);assert.equal(tasks.length,1);
    assert.equal(tasks[0].status,'success',tasks[0].message);assert.ok(tasks[0].clickedAt-at>=0&&tasks[0].clickedAt-at<5000);
-   assert.equal(await control.evaluate(()=>lotteryClicks),2);assert.equal(await control.evaluate(()=>drawerOpens),1);
+   assert.equal(await control.evaluate(()=>lotteryClicks),2);assert.equal(await control.evaluate(()=>drawerOpens),2,'scheduled run should auto-open again');
+   assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'scheduled run should close the drawer after success');
    assert.equal(await control.locator('#prize').inputValue(),'用户已配置奖品');
    await writeFile(path.join(root,'clock-real-result.json'),JSON.stringify({scope:'one-minute Chrome run on local fixture, with no audio listener',targetAt:at,observedAt:tasks[0].observedAt,delayMs:tasks[0].clickedAt-at,status:tasks[0].status,duplicates:tasks.length},null,2));
    } finally {
      await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});
    }
+ });
+ await test('lottery panel inside a same-origin iframe is found',async()=>{
+   await control.locator('#dialog').evaluate(e=>e.hidden=true);
+   await control.evaluate(()=>{
+     const frame=document.createElement('iframe');frame.id='lottery-frame';
+     frame.style.cssText='position:fixed;top:120px;left:120px;width:620px;height:360px;border:1px solid #999;background:white';
+     frame.srcdoc='<!doctype html><body><h2>直播抽奖</h2><p>参与条件设置　奖品类型　抽奖口令　奖品名称　奖品个数　抽奖时间　过滤设置</p><input id="iframe-prize" value="iframe奖品"><button id="iframe-final">确定发起</button><button aria-label="关闭" onclick="document.body.innerHTML=\'\'">关闭</button></body>';
+     document.body.append(frame);
+   });
+   await control.waitForTimeout(500);
+   const r=await message('lottery-check');
+   assert.equal(r.ok,true,r.message);assert.equal(r.data.lottery.ready,true,r.data.lottery.reason);assert.equal(r.data.lottery.location,'iframe');assert.equal(r.data.clicked,false);
+   await control.locator('#lottery-frame').evaluate(e=>e.remove());
  });
  await test('live end clears automation and session on next heartbeat',async()=>{await control.locator('#liveText').evaluate(e=>e.textContent='直播已结束');await popup.waitForTimeout(1400);const r=await message('state');assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.runtime.session,null);});
  await test('start while offline is denied and global STOP stays stopped',async()=>{const r=await message('start');assert.equal(r.ok,false);await message('stop');assert.equal((await message('state')).data.runtime.enabled,false);});
