@@ -1,16 +1,54 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>千帆轻中控</title><link rel="stylesheet" href="popup.css"></head><body>
-<header><div><h1>千帆轻中控</h1><p>单账号 · 本地语音 · 上海时间</p></div><b id="mode">验收候选版／只试运行</b></header>
-<section class="notice">默认不点击。确认本场后，可按需启用商品控制和定时抽奖。请勿与其他自动中控同时运行。</section>
-<div class="status-grid" id="status"></div><p id="message" role="status">正在连接…</p><p id="voice-result" role="status"></p><p id="product-read" class="muted"></p>
-<div class="row"><button id="bind">① 绑定当前中控</button><button id="refresh">刷新商品</button></div>
-<label class="check"><input type="checkbox" id="session-consent">我确认这是已绑定账号的固定直播间，本场已开播。</label>
-<div class="row"><button id="verify">② 在数据大屏确认本场</button><button id="start">③ 开始试运行</button></div>
-<details><summary>本场自动操作（会真实点击）</summary><label class="check"><input type="checkbox" id="live-products">语音控制讲解和弹卡（先开启监听）</label><label class="check"><input type="checkbox" id="live-lottery">按已保存时间发起抽奖（先在千帆打开已配置的抽奖窗口）</label><button id="enable-live">启用勾选功能</button><p id="live-result" role="status"></p></details>
-<details><summary>语音监听（首次需下载模型）</summary><p>在已确认且有主播声音的数据大屏点「开始监听」，会同时开启试运行。只在内存处理短音频，不保存录音。</p><label class="check"><input id="audio-consent" type="checkbox">我戴着耳机，且本机播放声音不会进入直播推流。</label><div class="row"><button id="model">准备语音模型</button><button id="listen">开始监听</button><button id="unlisten">停止监听</button></div><div id="model-state"></div><p class="muted">系统播放声音若进入 OBS 或声卡回环，请勿开启监听；异常时点下方一键停止。</p></details>
-<details><summary>商品简称与口令</summary><p>每个商品可设置多个简称，用中文逗号分隔；同名不保存。</p><div class="row"><button id="suggest">建议简称</button><button id="aliases">保存简称</button></div><div id="products" class="scroll"></div><div class="row"><input id="test-text" placeholder="换到19号 / 换银链"><button id="test">只测试文字口令</button></div><p id="command-result"></p></details>
-<details><summary>定时抽奖计划</summary><p>上海时间。抽奖内容在千帆设置；不开启本场定时抽奖就只试运行。错过不补发。</p><button id="lottery-check">只读检查当前抽奖窗口</button><p id="lottery-check-result">尚未检查（不会点击）</p><div id="rules"></div><div class="row"><button id="add-rule">新增时间</button><button id="save-rules">保存计划</button></div><p id="next"></p><p id="last-draw" role="status"></p></details>
-<details><summary>最近操作与验收结果</summary><div id="logs" class="scroll"></div><button id="export">复制诊断报告</button><textarea id="report" readonly hidden></textarea></details>
-<button id="stop" class="danger">一键停止所有任务和监听</button><p class="muted">关闭弹窗不会停止已开启的监听；请用一键停止。浏览器重启、页面刷新或本场变化后需重新核验。</p>
-<details><summary>商品单次实测（会真的点击一次）</summary><p>先开启监听。填一个没在讲解的商品编号，授权后 60 秒内请主播说「换到该编号」。需关闭持续商品控制。</p><div class="row"><input id="trial-number" type="number" min="1" max="9999" placeholder="商品编号"><button id="trial">授权一次商品讲解</button></div><p id="trial-status" role="status"></p><p id="trial-feedback" role="status"></p></details>
-<p class="muted">切换标签页不会清空简称、排期或测试文字。草稿不会生效，确认后请点保存。文字测试可直接输入简称；直播口令要说「换＋简称」。</p>
-<script type="module" src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>千帆轻中控</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header><div><h1>千帆轻中控</h1><span id="version" class="muted"></span></div><span id="mode" class="badge">正在连接</span></header>
+<main>
+  <section class="hero">
+    <h2 id="step">正在检查当前页面</h2>
+    <p id="step-hint" class="muted"></p>
+    <div id="connect-actions"><button id="bind">连接千帆中控</button></div>
+    <div id="session-actions" hidden>
+      <label class="check"><input type="checkbox" id="session-consent">这是我的直播间，正在开播</label>
+      <label class="check" id="audio-check"><input type="checkbox" id="audio-consent">戴耳机，电脑播放声不会进入推流</label>
+      <div class="row"><button id="listen">确认并开始监听</button><button id="verify" class="quiet">只确认本场</button></div>
+    </div>
+    <p id="message" role="status"></p>
+  </section>
+  <div class="status-grid" id="status"></div>
+  <p id="voice-result" class="muted"></p>
+  <section class="actions" aria-label="本场自动操作">
+    <div class="feature"><div><h2>语音控制</h2><p id="product-mode" class="muted">说「换到1号」</p></div><button id="enable-products">开启</button></div>
+    <button id="pause-card" class="quiet inline" hidden>暂停重复弹卡</button>
+    <div class="feature"><div><h2>定时抽奖</h2><p id="draw-mode" class="muted">上海时间</p></div><button id="enable-lottery">开启</button></div>
+    <p id="live-result" role="status"></p>
+  </section>
+  <details><summary>商品简称</summary>
+    <p class="muted">默认从 RORF· 后生成。主播可直接说「菱花烬语」或「小雏菊」，不必说编号。</p>
+    <div class="row"><input type="search" id="product-search" placeholder="搜编号、商品名或简称" aria-label="搜索商品"><button id="refresh" class="quiet">刷新商品</button></div>
+    <p id="product-read" class="muted"></p>
+    <div id="products" class="scroll"></div>
+    <div class="row"><button id="suggest" class="quiet">填入建议</button><button id="aliases">保存简称</button></div>
+    <div class="row"><input id="test-text" placeholder="输入编号或简称" aria-label="文字匹配"><button id="test" class="quiet">检查匹配</button></div><p id="command-result" role="status"></p>
+  </details>
+  <details><summary>抽奖时间</summary>
+    <p class="muted">在千帆设置奖品。这里选星期和时间，错过自动跳过。</p>
+    <p id="next"></p><p id="last-draw" class="muted"></p>
+    <button id="lottery-check" class="quiet">检查千帆抽奖窗口</button><p id="lottery-check-result" role="status"></p>
+    <div id="rules"></div><div class="row"><button id="add-rule" class="quiet">新增时间</button><button id="toggle-rules" class="quiet">全部开关</button><button id="save-rules">保存时间</button></div>
+  </details>
+  <details id="voice-setup"><summary>模型下载与操作记录</summary>
+    <p id="model-state" class="muted"></p>
+    <div class="row"><button id="model" class="quiet">准备语音模型</button><button id="unlisten" class="quiet">停止监听</button></div>
+    <div id="logs" class="scroll"></div><button id="export" class="quiet">复制诊断</button><textarea id="report" readonly hidden aria-label="诊断内容"></textarea>
+  </details>
+</main>
+<footer><button id="stop">停止全部操作</button></footer>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -4,8 +4,8 @@ function spawn(){if(worker)return;worker=new Worker('asr-worker.js');worker.onme
   if(m.type==='worker-alive')void report('worker-alive');
   if(m.type==='model')void report('model-state',{state:{state:m.state,percent:m.percent}});
   if(m.type==='prepared')void report('model-state',{state:{state:'已下载',bytes:m.modelBytes}});
-  if(m.type==='text')void report('text',{text:m.text});
-  if(m.type==='segment')void report('segment',{count:m.count,outcome:m.outcome});
+  if(m.type==='text')void report('text',{text:m.text,at:m.at,partial:m.partial===true});
+  if(m.type==='segment')void report('segment',{count:m.count,outcome:m.outcome,text:m.text});
   if(m.type==='ack')outstanding=Math.max(0,outstanding-1);
   if(m.type==='error'&&!initializing)void fail(m.message);
 };worker.onerror=()=>{if(!initializing)void fail('本地语音引擎异常，请重新准备模型。');};}

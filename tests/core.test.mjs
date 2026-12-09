@@ -3,7 +3,9 @@ import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlo
 const products=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',aliases:['银链','复古银链']},{seq:35,id:'ear35',name:'复古耳环',aliases:['耳环']}];
 for(const[s,v]of Object.entries({'十九':19,'三十五':35,'一百零二':102,'二〇二':202,'两百':200,'19':19,'十':10,'九百九十九':999}))test('数字 '+s,()=>assert.equal(chineseNumber(s),v));
 for(const text of ['换到19号','换到十九号','换银链','切到复古银链'])test('有效口令 '+text,()=>assert.equal(parseCommand(text,products).product?.id,'silver19'));
-for(const text of ['19号链接非常好看','不要换到19号','换到19号或者35号','这款复古耳环好看','换银链很好看','恢复弹性很好','先别暂停弹卡'])test('不误触 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
+for(const text of ['不要换到19号','换到19号或者35号','恢复弹性很好','先别暂停弹卡','今天19号天气不错'])test('不误触 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
+for(const text of ['换银链很好看','家人们看过来这款复古银链真的很好看','把复古银链换一下','这个银链换一下','这款银链给大家看一下'])test('无前缀祈使句可提取 '+text,()=>assert.equal(parseCommand(text,products).type,'switch'));
+for(const text of ['19号链接非常好看','这款复古耳环好看','主播说银链挺好看','这个项链搭配刚才的某某耳环很好看','看起来这款银链很好看'])test('长句纯陈述不触发 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
 test('简称冲突阻断',()=>{const p=[...products,{seq:3,id:'another',name:'另一条链',aliases:['银链']}];assert.ok(productConflicts(p).length);assert.equal(parseCommand('换银链',p).type,'none');});
 test('完整商品名',()=>assert.equal(parseCommand('换RORF轻奢复古银色锁骨链',products).product.id,'silver19'));
 const mainAliasProducts=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',mainAlias:'菱花烬语',aliases:['复古银链']},{seq:35,id:'ear35',name:'复古耳环',mainAlias:'小雏菊',aliases:['耳环']}];
@@ -12,7 +14,7 @@ test('主简称参与口令解析与文字预览',()=>{
   assert.equal(parseCommand('换小雏菊',mainAliasProducts).product?.id,'ear35');
   assert.equal(parseCommand('菱花烬语',mainAliasProducts,{preview:true}).product?.id,'silver19');
 });
-test('主简称参与近似匹配',()=>{const r=matchProductText('换菱花尽语',mainAliasProducts);assert.equal(r.type,'switch');assert.equal(r.product.id,'silver19');assert.equal(r.mode,'near');});
+test('主简称参与近似匹配',()=>{const r=matchProductText('换菱花尽语',mainAliasProducts);assert.equal(r.type,'switch');assert.equal(r.product.id,'silver19');assert.ok(r.mode==='near'||r.mode==='pinyin');});
 test('主简称重复仍判歧义',()=>{const dup=[{seq:1,id:'a',name:'甲',mainAlias:'小雏菊',aliases:[]},{seq:2,id:'b',name:'乙',mainAlias:'小雏菊',aliases:[]}];assert.equal(parseCommand('换小雏菊',dup).reason,'ambiguous');assert.equal(matchProductText('换小雏菊',dup).reason,'ambiguous');});
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};
@@ -26,12 +28,47 @@ test('显式简称与另一商品的自动建议同名不算冲突',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};
   assert.deepEqual(aliasConflicts([{id:'a',seq:19,name:'甲',mainAlias:'',aliases:['耳环']},{id:'b',seq:35,...withDefaults('RORF珍珠耳环')}]),[]);
 });
-test('可用简称和编号做文字预览，语音仍必须有动作词',()=>{
-  for(const text of ['银链','十九号','RORF轻奢复古银色锁骨链']){
-    assert.equal(parseCommand(text,products,{preview:true}).product.id,'silver19');
-    assert.equal(parseCommand(text,products).type,'none');
+test('短句直匹配、长句需意图、同音错字可提取',()=>{
+  for(const text of ['银链','十九号','RORF轻奢复古银色锁骨链','家人们看过来这款复古银链真的很好看']){
+    const r=parseCommand(text,products);
+    assert.equal(r.type,'switch',text);
+    assert.equal(r.product.id,'silver19');
   }
-  assert.equal(parseCommand('19号链接非常好看',products,{preview:true}).type,'none');
+  for(const text of ['换耳还','换耳环']){
+    const r=parseCommand(text,[{seq:35,id:'ear35',name:'复古耳环',mainAlias:'耳环',aliases:[]}]);
+    assert.equal(r.type,'switch',text);assert.equal(r.product.id,'ear35');
+  }
+  const bottle=[{seq:112,id:'bottle',name:'原味水瓶',mainAlias:'原味水瓶',aliases:['水瓶']}];
+  for(const text of ['换到原位水平那你们可以看一下','原味水瓶看一下','换原位水平']){
+    const r=parseCommand(text,bottle);
+    assert.equal(r.type,'switch',text);assert.equal(r.product.id,'bottle');
+  }
+  for(const text of ['这款原味水瓶可以看一下','我再说一遍原位水平']){
+    assert.equal(parseCommand(text,bottle).type,'none',text);
+  }
+  assert.equal(parseCommand('这款手套好看',[{seq:35,id:'ear35',name:'复古耳环',mainAlias:'耳环',aliases:[]}]).type,'none');
+  assert.equal(parseCommand('随便聊聊今天的天气',products).type,'none');
+});
+test('漏字长简称在祈使句中命中，陈述句拒绝',()=>{
+  const daisy=[{seq:7,id:'daisy',name:'秋日小雏菊',mainAlias:'秋日小雏菊',aliases:[]}];
+  assert.equal(parseCommand('换秋日小雏',daisy).product.id,'daisy');
+  assert.equal(parseCommand('秋日小雏菊看一下',daisy).product.id,'daisy');
+  assert.equal(parseCommand('这款秋日小雏菊很好看',daisy).type,'none');
+});
+test('半句候选不允许短简称直接触发',()=>{
+  assert.equal(parseCommand('银链',products,{partial:true}).type,'none');
+  assert.equal(parseCommand('换银链',products,{partial:true}).type,'switch');
+  assert.equal(parseCommand('19号',products,{partial:true}).type,'none');
+  assert.equal(parseCommand('换到19号',products,{partial:true}).type,'switch');
+});
+test('长句纯陈述在模糊匹配层也拒绝',()=>{
+  assert.equal(matchProductText('这个项链搭配刚才的某某耳环很好看',products).reason,'statement');
+  assert.equal(matchProductText('换菱花尽语',mainAliasProducts).type,'switch');
+});
+test('长句中的编号也能提取',()=>{
+  const r=parseCommand('家人们我们看下这个然后112号链接给大家都上一波',[{seq:112,id:'a',name:'原味水瓶',mainAlias:'原味水瓶',aliases:['水瓶']}]);
+  assert.equal(r.type,'switch');assert.equal(r.product.seq,112);
+  assert.equal(parseCommand('今天19号，换到35号',products).product.seq,35);
 });
 test('文字预览也拒绝重名简称',()=>assert.equal(parseCommand('银链',[...products,{seq:3,id:'other',name:'另一件',aliases:['银链']}],{preview:true}).reason,'ambiguous'));
 test('无编号热销卡不遮蔽同ID的可寻址商品；两个有编号的同ID商品仍拒绝',()=>{

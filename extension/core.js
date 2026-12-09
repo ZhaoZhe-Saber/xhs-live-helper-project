@@ -1,4 +1,6 @@
 // Pure domain logic; never talks to Chrome or clicks a page.
+import {pinyinSimilarity,sameCharacterCount,toPinyin} from './pinyin.js';
+export {toPinyin};
 export const TZ='Asia/Shanghai';
 export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s，。！？、；：,.!?;:"'“”‘’（）()]/g,'');
 // Every speakable label of one product: full name, the single "main" alias and
@@ -26,35 +28,119 @@ export function productConflicts(products){
     }
   }return [...new Set(errors)];
 }
-export function parseCommand(raw,products,{preview=false}={}){
-  const s=normalize(raw);
-  const controls={'暂停弹卡':'pause','恢复弹卡':'resume','停止自动操作':'stop'};
-  if(controls[s])return {type:controls[s],text:s};
-  const m=s.match(/^(?:切换到|换到|切到|换)(.+)$/);
-  if(!s||(!m&&!preview))return {type:'none',reason:'no-action'};
-  const target=(!m||preview&&products.some(p=>productLabels(p).some(a=>normalize(a)===s)))?s:m[1];
-  const num=target.match(/^([0-9零〇一二两三四五六七八九十百千]+)(?:号(?:链接)?)?$/);
-  let matches;
-  if(num){const n=chineseNumber(num[1]);matches=products.filter(p=>p.seq===n);if(!matches.length)return {type:'none',reason:'missing-number',number:n};}
-  else {
-    matches=products.filter(p=>productLabels(p).some(a=>normalize(a)===target));
-    const numbered=new Set(matches.filter(p=>p.id&&Number.isInteger(p.seq)&&p.seq>0).map(p=>p.id));
-    matches=matches.filter(p=>p.seq||!numbered.has(p.id));
+const CONTROLS={'暂停弹卡':'pause','恢复弹卡':'resume','停止自动操作':'stop'};
+// A short negative cue must win over any alias/numeral found later in the same
+// sentence. Keep it narrow: "别的不说" is not a negation of an instruction.
+const NEGATIVE=/(?:不要|别(?:换|切|动|拍|上|下|说|买)|先别|不用|不需要|不想)/;
+// Intent gate for long sentences. A live host often mentions a product while
+// describing an outfit; a bare product noun must not switch the live card.
+const STRONG_ACTION=/(?:换成|换到|切换到|切到|换|切|讲|上|拿|要|给|拍|开|试|带|展示|弹|发)/;
+const ANY_ACTION=/(?:换成|换到|切换到|切到|换|切|讲|看|上|拿|来|要|给|拍|开|试|带|展示|弹|发)/;
+const AFTER_ACTION=/(?:(?:换|切|讲|上|拿|来|要|给|拍|开|试|带|展示|弹|发)(?:一下|一波|一个|这款|这个|吧|呀|哈)?|看一下|看看|讲讲|讲一下|上一下|弹一下|发一下|展示一下)/;
+const IMPERATIVE_START=/^(?:请|麻烦|帮我|帮忙|给我|来|上|换|切|看|把|拿|要|讲|试|展示|发|弹)/;
+const STATEMENT_START=/^(?:我觉得|我感觉|看起来|看来|说实话|讲真|今天|刚才|之前|这个|这款|那个|那款)/;
+function hasIntent(s,index,label,partial=false){
+  if(!partial&&s===label)return true;
+  if(!partial&&[...s].length<=5)return true;
+  const before=s.slice(0,index),after=s.slice(index+label.length);
+  if(STATEMENT_START.test(s))return STRONG_ACTION.test(before)||/^(?:换|切|讲|上|拿|来|要|给|拍|开|试|带|展示|弹|发)/.test(after);
+  if(IMPERATIVE_START.test(s))return true;
+  if(ANY_ACTION.test(before))return true;
+  if(/^把/.test(s)&&AFTER_ACTION.test(after))return true;
+  if(/^(?:这款|那款|这个|那个|就)/.test(before)&&/^(?:给|拿|上|换|讲|看|展示|弹|发)/.test(after))return true;
+  if(before===''&&AFTER_ACTION.test(after))return true;
+  return false;
+}
+function controlCommand(s){
+  for(const[word,type]of Object.entries(CONTROLS)){
+    if(s===word)return {type,text:s};
+    if(s.endsWith(word)){
+      const before=s.slice(0,-word.length);
+      if(before.length<=10&&!NEGATIVE.test(before)&&/^(?:请|麻烦|帮我|帮忙|现在|我们|那就|就|可以|给我)*$/.test(before))return {type,text:s};
+    }
   }
-  if(matches.length!==1)return {type:'none',reason:matches.length?'ambiguous':'no-match'};
-  const {id,seq,name}=matches[0];
-  if(!id||!Number.isInteger(seq)||seq<1||!name)return {type:'none',reason:'incomplete-product',number:seq};
-  // A pinned/hot card may show the same item without a link number. It is
-  // not an addressable row. Two numbered rows must never share an ID.
-  if(products.some(p=>p!==matches[0]&&Number.isInteger(p.seq)&&p.seq>0&&(p.id===id||p.seq===seq)))return {type:'none',reason:'ambiguous'};
-  return {type:'switch',product:{id,seq,name},text:s};
+  return null;
+}
+// ASR often inserts a date or a product code. A bare number only counts when it
+// stands alone, follows an action word, or clearly points at one product.
+function spokenNumbers(s){
+  const matches=[...s.matchAll(/([0-9零〇一二两三四五六七八九十百千]{1,6})号/g)];
+  const action=/(?:切换到|换到|切到|换)/.exec(s);
+  const scope=action?matches.filter(m=>m.index>=action.index):matches;
+  const found=[];
+  for(const m of scope){
+    const number=chineseNumber(m[1]);
+    if(number!=null&&number>0&&!found.some(item=>item.number===number))found.push({number,index:m.index,label:m[0]});
+  }
+  if(!found.length)return found;
+  if(action)return found;
+  const first=matches[0],before=s.slice(0,first.index),after=s.slice(first.index+first[0].length);
+  if(/^(?:请|麻烦|帮我|帮忙|现在|我们|那就|就|可以|给我)*$/.test(before))return found;
+  if(/(?:换|切|讲|弹|上|来|要|拍|看|开|过|给|拿|买|这|那|第)/.test(before+after)&&!/(?:今天|明天|昨天|后天|前天|月|年|星期|周)/.test(s))return found;
+  return [];
+}
+function exactMatches(text,products){
+  const hits=[];
+  for(const p of products){
+    let best=null;
+    for(const label of new Set(productLabels(p).map(normalize).filter(Boolean))){
+      if(label.length<2)continue;
+      const index=text.indexOf(label);
+      if(index>=0&&(!best||label.length>best.label.length))best={label,index};
+    }
+    if(best)hits.push({product:p,label:best.label,index:best.index,score:1,mode:'exact'});
+  }
+  return hits;
+}
+function switchOf(hit,text,products){
+  const {id,seq,name}=hit.product;
+  if(!id||!Number.isInteger(seq)||seq<1||!name)return {type:'none',reason:'incomplete-product',number:seq,text};
+  // A pinned/hot card may show the same item without a link number. It is not
+  // addressable. Two numbered rows must never share an ID or a sequence.
+  if((products||[]).some(p=>p!==hit.product&&p.id&&Number.isInteger(p.seq)&&p.seq>0&&(p.id===id||p.seq===seq)))return {type:'none',reason:'ambiguous',text};
+  return {type:'switch',product:{id,seq,name},text,score:hit.score,mode:hit.mode};
+}
+export function parseCommand(raw,products,{preview=false,partial=false}={}){
+  const text=String(raw??''),s=normalize(text);
+  if(!s)return {type:'none',reason:'no-action',text:s};
+  const control=controlCommand(s);if(control)return control;
+  if(NEGATIVE.test(s))return {type:'none',reason:'negated',text:s};
+  const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
+  const rawNumbers=spokenNumbers(s),numbers=rawNumbers.filter(item=>hasIntent(s,item.index,item.label,partial));
+  if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};
+  const rawExact=exactMatches(s,list),exact=rawExact.filter(hit=>hasIntent(s,hit.index,hit.label,partial));
+  if(numbers.length===1){
+    const number=numbers[0].number,hits=list.filter(p=>p.seq===number);
+    if(!hits.length){
+      if(exact.length===1)return switchOf(exact[0],s,list);
+      return {type:'none',reason:'missing-number',number,text:s};
+    }
+    if(hits.length!==1)return {type:'none',reason:'ambiguous',text:s};
+    if(exact.some(hit=>hit.product.id!==hits[0].id))return {type:'none',reason:'ambiguous',text:s};
+    return switchOf({product:hits[0],score:1,mode:'exact'},s,list);
+  }
+  if(exact.length===1)return switchOf(exact[0],s,list);
+  if(exact.length>1){
+    const longest=Math.max(...exact.map(hit=>hit.label.length));
+    const top=exact.filter(hit=>hit.label.length===longest);
+    if(new Set(top.map(hit=>hit.product.id)).size===1)return switchOf(top[0],s,list);
+    return {type:'none',reason:'ambiguous',text:s,candidates:top.slice(0,3)};
+  }
+  const fuzzy=matchProductText(text,list,{partial});
+  if(fuzzy.type==='switch'||fuzzy.reason==='ambiguous'||fuzzy.reason==='statement')return {...fuzzy,text:s};
+  if(rawExact.length||rawNumbers.length)return {type:'none',reason:'statement',text:s};
+  if(!list.length)return {type:'none',reason:'no-action',text:s};
+  return {type:'none',reason:'no-match',text:s};
 }
 export function commandHint(result){
   switch(result.reason){
-    case 'missing-number':return `已听到换到${result.number}号，当前中控列表未读到这个编号。请在中控显示该商品。`;
+    case 'missing-number':return `已听到${result.number}号，当前中控列表未读到这个编号。请在中控显示该商品。`;
     case 'incomplete-product':return `已识别商品口令，${result.number?`${result.number}号`:'目标商品'}缺少编号、名称或商品ID，已跳过。`;
-    case 'ambiguous':return '商品编号、ID或简称重复，已跳过。请核对中控商品或改用唯一简称。';
-    default:return '没有匹配到商品。请核对「最近商品指令」，或请主播改说「换到 X 号」。';
+    case 'ambiguous':return '听到多个商品或编号，已跳过。请只报名一个商品简称或编号。';
+    case 'statement':return '这句话提到商品但不像操作指令，未切换。请说「换到X号」或「X号看一下」。';
+    case 'negated':return '听到否定词，本次未执行。';
+    case 'no-match':return `已听到「${result.text||''}」，没有匹配到商品。直接说商品简称或编号即可，不需要固定口令。`;
+    default:return '没有匹配到商品。请核对「最近商品指令」，或直接说商品简称／编号。';
   }
 }
 export class Deduper{
@@ -86,22 +172,53 @@ export function aliasConflicts(items){
   }
   return [...new Set(errors)];
 }
-function soundGroup(c){return /[菱玲铃灵]/.test(c)?'L':/[烬近尽进金]/.test(c)?'J':/[雏除厨初]/.test(c)?'CH':/[菊局橘]/.test(c)?'JU':/[花华画]/.test(c)?'H':/[秋丘球]/.test(c)?'Q':c;}
-function phraseScore(text,label){
-  if(text.includes(label))return 1;
-  const chars=[...text].filter(c=>/[\u4e00-\u9fff]/.test(c));let best=0;
-  for(let n=Math.max(2,label.length-1);n<=Math.min(chars.length,label.length+1);n++)for(let i=0;i+n<=chars.length;i++){
-    const a=chars.slice(i,i+n),b=[...label],dp=Array.from({length:a.length+1},(_,x)=>[x,...Array(b.length).fill(0)]);
-    for(let j=0;j<=b.length;j++)dp[0][j]=j;
-    for(let x=1;x<=a.length;x++)for(let y=1;y<=b.length;y++){const cost=a[x-1]===b[y-1]?0:soundGroup(a[x-1])===soundGroup(b[y-1])?.35:1;dp[x][y]=Math.min(dp[x-1][y]+1,dp[x][y-1]+1,dp[x-1][y-1]+cost);}
-    best=Math.max(best,1-dp[a.length][b.length]/Math.max(a.length,b.length));
+// Pinyin-aware fuzzy matching. A product can be named anywhere in a long ASR
+// sentence; we slide a short window over the text instead of requiring the
+// whole sentence to equal the alias. Homophones are free, near sounds cost less
+// than unrelated characters, and one or two ASR errors are tolerated by length.
+function labelThreshold(label){
+  const len=[...label].length;
+  const errors=len<=2?0:len===3?1:len===4?1:2;
+  return 1-(errors+.18)/len;
+}
+function bestLabelMatch(text,label){
+  if(text.includes(label))return {score:1,mode:'exact',matched:label,same:label.length,index:text.indexOf(label)};
+  const chars=[...text],len=[...label].length;
+  let best={score:0,mode:'near',matched:'',same:0,index:-1};
+  const min=Math.max(1,len-2),max=Math.min(chars.length,len+2);
+  for(let n=min;n<=max;n++)for(let i=0;i+n<=chars.length;i++){
+    const window=chars.slice(i,i+n).join('');
+    const score=pinyinSimilarity(window,label);
+    if(score>best.score)best={score,mode:score>=.999?'pinyin':'near',matched:window,same:sameCharacterCount(window,label),index:i};
   }
   return best;
 }
-export function matchProductText(raw,products){
+export function matchProductText(raw,products,{partial=false}={}){
   const text=normalize(raw),hits=[];
-  for(const p of products){if(!p.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;const labels=productLabels(p).map(normalize).filter(s=>s.length>=3);const score=Math.max(...labels.map(l=>phraseScore(text,l)),0);if(score>=.78)hits.push({product:p,score,mode:score===1?'exact':'near'});}
-  hits.sort((a,b)=>b.score-a.score);if(!hits.length)return {type:'none',reason:'no-match',text};if(hits.length>1&&hits[0].score-hits[1].score<.12)return {type:'none',reason:'ambiguous',text,candidates:hits.slice(0,3)};return {type:'switch',product:{id:hits[0].product.id,seq:hits[0].product.seq,name:hits[0].product.name},text,score:hits[0].score,mode:hits[0].mode};
+  let mentioned=false;
+  for(const p of products||[]){
+    if(!p?.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;
+    let best=null;
+    for(const label of new Set(productLabels(p).map(normalize).filter(label=>label.length>=2))){
+      const result=bestLabelMatch(text,label),len=[...label].length;
+      let accept=result.mode==='exact';
+      if(!accept&&result.mode==='pinyin')accept=len>=3||result.same>=1;
+      if(!accept)accept=result.score>=labelThreshold(label);
+      if(!accept)continue;
+      const matched=result.matched||label;
+      if(!hasIntent(text,result.index,matched,partial)){mentioned=true;continue;}
+      const score=result.mode==='exact'?1:result.mode==='pinyin'?.97:result.score;
+      if(!best||score>best.score)best={product:p,score,mode:result.mode,label,matched};
+    }
+    if(best)hits.push(best);
+  }
+  hits.sort((a,b)=>b.score-a.score);
+  if(!hits.length)return {type:'none',reason:mentioned?'statement':'no-match',text};
+  if(hits.length>1&&hits[0].score-hits[1].score<.08)return {type:'none',reason:'ambiguous',text,candidates:hits.slice(0,3)};
+  const hit=hits[0],{id,seq,name}=hit.product;
+  if(!id||!Number.isInteger(seq)||seq<1||!name)return {type:'none',reason:'incomplete-product',text};
+  if((products||[]).some(p=>p!==hit.product&&p.id&&Number.isInteger(p.seq)&&p.seq>0&&(p.id===id||p.seq===seq)))return {type:'none',reason:'ambiguous',text};
+  return {type:'switch',product:{id,seq,name},text,score:hit.score,mode:hit.mode};
 }
 export function defaultRules(){return ['19:00','20:00','21:00','22:00'].map((time,i)=>({id:'default-'+i,days:[0,1,2,3,5,6],time,enabled:true}));}
 export function validateRules(rules){

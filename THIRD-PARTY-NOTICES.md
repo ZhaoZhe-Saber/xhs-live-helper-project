@@ -11,6 +11,10 @@ The script embeds PATH helpers adapted from the v1.13.7 browser runtime and veri
 ## bzip2.js — MIT
 Copyright 2011 antimatter15, based on micro-bunzip by Rob Landley. The preparation script downloads the upstream source and checks its SHA-256 before writing it to ignored `extension/vendor/`.
 
+## pinyin-match 1.2.5 — MIT
+Upstream: https://github.com/xmflswood/pinyin-match
+`extension/pinyin-data.js` is a compact syllable table extracted from the published package. The matching code in `extension/pinyin.js` is local and does not copy the upstream matcher. MIT license: Copyright (c) 2020 All contributors to pinyin-match.
+
 ## On-demand acoustic model
 Model: `sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01`.
 Official archive: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2

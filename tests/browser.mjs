@@ -14,14 +14,23 @@ try{
  await mkdir(path.join(root,'temp'),{recursive:true});ctx=await chromium.launchPersistentContext('',{executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,timeout:15000,ignoreDefaultArgs:['--disable-extensions','--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding'],args:['--enable-unsafe-extension-debugging','--disable-audio-output','--no-first-run']});
  await ctx.route('**/*',r=>r.request().url().startsWith('chrome-extension://')?r.continue():r.fulfill({contentType:'text/html; charset=utf-8',body:new URL(r.request().url()).pathname.startsWith('/iframe/')?'<!doctype html><span>直播中</span>':html()}));
  cdp=await ctx.browser().newBrowserCDPSession();console.log('Chrome ready');id=(await cdp.send('Extensions.loadUnpacked',{path:ext})).id;console.log('Extension loaded',id);
- popup=await ctx.newPage();popup.on('pageerror',e=>console.log('PAGE ERROR',String(e)));await popup.goto(`chrome-extension://${id}/popup.html`);await popup.waitForSelector('#bind');
+ popup=await ctx.newPage();const uiErrors=[];popup.on('pageerror',e=>uiErrors.push(String(e)));await popup.goto(`chrome-extension://${id}/popup.html`);await popup.waitForSelector('#stop');
  control=await ctx.newPage();await control.goto('https://ark.xiaohongshu.com/live_center_control');screen=await ctx.newPage();await screen.goto('https://ark.xiaohongshu.com/iframe/live_screen/operation?roomId=TEST_ROOM_ID_001');
  await test('popup loads actual MV3 and defaults to no real clicks',async()=>{const r=await message('state');assert.equal(r.ok,true);assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.acceptance.productClicks,false);assert.equal(r.data.acceptance.lotteryClicks,false);});
- await test('bind reads exact account and product sequence/ID from local fixture',async()=>{await foreground(control);const r=await message('bind');assert.equal(r.ok,true,r.message);const s=(await message('state')).data;assert.ok(s.binding.account);assert.equal(s.runtime.products.length,2);assert.equal(s.runtime.products[0].seq,19);assert.equal(s.runtime.products[0].id,'abcdef000019');});
- await test('aliases save by ID and reject conflicts',async()=>{let r=await message('aliases',{aliases:{abcdef000019:['银链'],abcdef000035:['银链']}});assert.equal(r.ok,false);r=await message('aliases',{aliases:{abcdef000019:['银链'],abcdef000035:['耳环']}});assert.equal(r.ok,true);const cmd=(await message('test',{text:'换银链'})).data;assert.equal(cmd.product.id,'abcdef000019');});
+ await test('the control page offers connection and reads exact product sequence and ID',async()=>{await foreground(control);await popup.locator('#bind').click();await popup.waitForFunction(()=>document.getElementById('status').textContent.includes('待确认'));const s=(await message('state')).data;assert.ok(s.binding.account);assert.equal(s.runtime.products.length,2);assert.equal(s.runtime.products[0].seq,19);assert.equal(s.runtime.products[0].id,'abcdef000019');});
+ await test('aliases save by ID and reject conflicts',async()=>{let r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['链子']}});assert.equal(r.ok,false);r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['耳环']}});assert.equal(r.ok,true);const cmd=(await message('test',{text:'换链子'})).data;assert.equal(cmd.product.id,'abcdef000019');});
  await test('rules validate editable weekday/time and render preview',async()=>{let r=await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});assert.equal(r.ok,true);const s=(await message('state')).data;assert.equal(s.rules.length,1);assert.equal(s.next[0].ruleId,'one');r=await message('rules',{rules:[{id:'bad',days:[9],time:'26:00',enabled:true}]});assert.equal(r.ok,false);});
  await test('session confirmation rejects unconfirmed request and accepts live paired pages',async()=>{await foreground(screen);let r=await message('verify',{consent:false});assert.equal(r.ok,false);r=await message('verify',{consent:true});assert.equal(r.ok,true,r.message);const s=(await message('state')).data;assert.equal(s.runtime.session.room,'TEST_ROOM_ID_001');assert.ok(s.runtime.session.startLabel);});
  await test('dry automation starts only after gate and leaves all business buttons untouched',async()=>{const r=await message('start');assert.equal(r.ok,true,r.message);assert.equal((await message('state')).data.runtime.enabled,true);assert.equal(await control.evaluate(()=>clicks+lotteryClicks),0);});
+ await test('service worker restart restores the confirmed session',async()=>{
+   const targets=await cdp.send('Target.getTargets');const sw=targets.targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(id));
+   assert.ok(sw,'service worker target');
+   await cdp.send('Target.closeTarget',{targetId:sw.targetId});
+   await popup.waitForTimeout(2000);
+   const s=(await message('state')).data;
+   assert.equal(s.runtime.enabled,true);assert.equal(s.runtime.session?.room,'TEST_ROOM_ID_001');
+   assert.ok(s.logs.some(entry=>entry.text.includes('从浏览器休眠中恢复')),JSON.stringify(s.logs.slice(0,3)));
+ });
  await test('incomplete rows do not block trial start, alias saving or a valid preview',async()=>{
    await control.locator('.goods-card').last().evaluate(row=>{
      const extra=row.cloneNode(true);extra.id='incomplete';extra.querySelector('input').value='1';
@@ -56,13 +65,54 @@ try{
    await arm();const r=await content(controlId,'execute',{kind:'switch',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:false});
    assert.equal(r.dry,true);assert.equal(r.already,true);assert.match(r.message,/已在讲解，未点击/);assert.equal(await control.evaluate(()=>clicks),1);
  });
- await test('explain transition without card confirmation is uncertain and never second-clicks',async()=>{
+ await test('explain transition without card confirmation is accepted for the card loop',async()=>{
    await control.locator('.goods-card').first().locator('button').evaluate(e=>{e.textContent='讲解';e.nextElementSibling.textContent='弹卡';e.setAttribute('onclick',"this.textContent='结束讲解';window.clicks++");});
    await arm({productsAccepted:true});const before=await control.evaluate(()=>clicks);
    const r=await content(controlId,'execute',{kind:'switch',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:true});
-   assert.equal(r.ok,false);assert.equal(r.uncertain,true);assert.match(r.message,/不会额外点弹卡或重复讲解/);
+   assert.equal(r.ok,true,r.message);assert.equal(r.cardAutomaticallyShown,false);
    assert.equal(await control.evaluate(()=>clicks),before+1);
    await control.locator('.goods-card').first().locator('button').evaluate(e=>e.setAttribute('onclick',"this.textContent='结束讲解';this.nextElementSibling.textContent='弹卡中 (15s)';window.clicks++"));
+ });
+ await test('card loop re-finds 弹卡 and clicks once with a short lock',async()=>{
+   const row=control.locator('.goods-card').first(),card=row.locator('.goods-card__action-btn');
+   await card.evaluate(e=>e.textContent='弹卡');
+   const before=await control.evaluate(()=>clicks);
+   await arm({productsAccepted:true});
+   const r=await content(controlId,'execute',{kind:'card',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:true});
+   assert.equal(r.ok,true,r.message);assert.equal(await control.evaluate(()=>clicks),before+1,`${JSON.stringify(r)} clicks=${await control.evaluate(()=>clicks)} before=${before}`);
+   await arm({productsAccepted:true});
+   const again=await content(controlId,'execute',{kind:'card',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:true});
+   assert.equal(again.waiting,true);assert.equal(await control.evaluate(()=>clicks),before+1);
+   await card.evaluate(e=>e.textContent='弹卡中 (15s)');
+ });
+ await test('card label variants 发卡片 and non-contiguous 弹卡 are found',async()=>{
+   const card=control.locator('.goods-card').first().locator('.goods-card__action-btn');
+   for(const text of ['发卡片','弹个卡']){
+     await card.evaluate((e,value)=>e.textContent=value,text);
+     await control.waitForTimeout(1600);
+     const before=await control.evaluate(()=>clicks);
+     await arm({productsAccepted:true});
+     const r=await content(controlId,'execute',{kind:'card',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:true});
+     assert.equal(r.ok,true,r.message);assert.ok(r.clickedAt,`${text} ${JSON.stringify(r)}`);
+     assert.equal(await control.evaluate(()=>clicks),before+1,text);
+   }
+   await card.evaluate(e=>e.textContent='弹卡中 (15s)');
+ });
+ await test('a unique floating 弹卡 button is found when the row action is missing',async()=>{
+   const row1=control.locator('.goods-card').nth(0),row2=control.locator('.goods-card').nth(1);
+   await row2.locator('.goods-card__action-btn').evaluate(e=>e.textContent='弹卡中 (15s)');
+   const kept=await row1.locator('.goods-card__action-btn').evaluate(e=>{const html=e.outerHTML;e.remove();document.body.insertAdjacentHTML('beforeend','<div id="floating-card" class="goods-card__action-btn" onclick="this.textContent=\'弹卡中 (15s)\';window.clicks++">弹卡</div>');return html;});
+   try{
+     const before=await control.evaluate(()=>clicks);
+     await control.waitForTimeout(1600);
+     await arm({productsAccepted:true});
+     const r=await content(controlId,'execute',{kind:'card',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:true});
+     assert.equal(r.ok,true,r.message);assert.ok(r.clickedAt,JSON.stringify(r));assert.equal(await control.evaluate(()=>clicks),before+1);
+   }finally{
+     await control.locator('#floating-card').evaluate(e=>e.remove());
+     await row1.locator('.goods-card__action-row').evaluate((e,html)=>e.insertAdjacentHTML('beforeend',html),kept);
+     await row2.locator('.goods-card__action-btn').evaluate(e=>e.textContent='弹卡');
+   }
  });
  await test('unknown previous draw blocks final click even in synthetic authorized branch',async()=>{
    await control.locator('#dialog').evaluate(e=>e.insertAdjacentHTML('beforeend','<div id="pending">抽奖进行中</div>'));
@@ -115,14 +165,16 @@ try{
      document.body.insertAdjacentHTML('beforeend','<section><h3>营销工具</h3><button>主播发券</button><button>限时秒杀</button><button id="launcher"><span>直播抽奖</span></button></section>');
      document.querySelector('#launcher').onclick=()=>{document.querySelector('#dialog').hidden=false;window.drawerOpens=(window.drawerOpens||0)+1;};
    });
-   const enabled=await message('enable-live',{lottery:true});assert.equal(enabled.ok,true,enabled.message);
+   await popup.locator('#enable-lottery').click();
+   await popup.waitForFunction(()=>document.getElementById('draw-mode').textContent.includes('已开启'));
+   assert.equal((await message('state')).data.runtime.listening,false);
    await control.locator('#dialog').evaluate(e=>e.hidden=true);
    console.log('CLOCK wait ms',at-Date.now());await popup.waitForTimeout(Math.max(0,at-Date.now())+2400);
    const state=(await message('state')).data;const tasks=Object.values(state.ledger).filter(x=>x.at===at);assert.equal(tasks.length,1);
-   assert.equal(tasks[0].status,'success',tasks[0].message);assert.ok(tasks[0].observedAt-at>=0&&tasks[0].observedAt-at<5000);
+   assert.equal(tasks[0].status,'success',tasks[0].message);assert.ok(tasks[0].clickedAt-at>=0&&tasks[0].clickedAt-at<5000);
    assert.equal(await control.evaluate(()=>lotteryClicks),2);assert.equal(await control.evaluate(()=>drawerOpens),1);
    assert.equal(await control.locator('#prize').inputValue(),'用户已配置奖品');
-   await writeFile(path.join(root,'clock-real-result.json'),JSON.stringify({scope:'one-minute real Chrome active synthetic page, not 30-minute/background acceptance',targetAt:at,observedAt:tasks[0].observedAt,delayMs:tasks[0].observedAt-at,status:tasks[0].status,duplicates:tasks.length},null,2));
+   await writeFile(path.join(root,'clock-real-result.json'),JSON.stringify({scope:'one-minute Chrome run on local fixture, with no audio listener',targetAt:at,observedAt:tasks[0].observedAt,delayMs:tasks[0].clickedAt-at,status:tasks[0].status,duplicates:tasks.length},null,2));
    } finally {
      await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});
    }
@@ -133,7 +185,7 @@ try{
  await test('unsaved aliases, lottery time and test text survive tab switching and popup destruction',async()=>{
    await popup.locator('details').filter({has:popup.locator('#products')}).evaluate(el=>el.open=true);
    await popup.locator('details').filter({has:popup.locator('#rules')}).evaluate(el=>el.open=true);
-   await popup.locator('input[data-id="abcdef000019"]').fill('测试银饰');
+   await popup.locator('input.main-alias[data-id="abcdef000019"]').fill('测试银饰');
    await popup.locator('#test-text').fill('测试银饰');
    await popup.locator('.rule .time').fill('21:39');
    await foreground(screen);
@@ -141,7 +193,7 @@ try{
    popup=await ctx.newPage();await popup.goto(`chrome-extension://${id}/popup.html`);
    await popup.locator('details').filter({has:popup.locator('#products')}).evaluate(el=>el.open=true);
    await popup.locator('details').filter({has:popup.locator('#rules')}).evaluate(el=>el.open=true);
-   assert.equal(await popup.locator('input[data-id="abcdef000019"]').inputValue(),'测试银饰');
+   assert.equal(await popup.locator('input.main-alias[data-id="abcdef000019"]').inputValue(),'测试银饰');
    assert.equal(await popup.locator('#test-text').inputValue(),'测试银饰');
    assert.equal(await popup.locator('.rule .time').inputValue(),'21:39');
    await popup.locator('#test').click();
@@ -152,6 +204,12 @@ try{
    const s=(await message('state')).data;
    assert.deepEqual(s.aliases.abcdef000019,['银链']);assert.equal(s.rules[0].time,'18:37');
  });
- await popup.setViewportSize({width:620,height:840});await popup.reload();await popup.waitForTimeout(350);await popup.screenshot({path:path.join(root,'popup-candidate.png'),fullPage:true});
+ await test('compact popup keeps stop visible and has no UI errors',async()=>{
+   await popup.setViewportSize({width:392,height:580});await popup.reload();
+   await popup.waitForFunction(()=>document.getElementById('status').children.length===4);
+   assert.deepEqual(uiErrors,[]);
+   assert.ok(await popup.locator('#stop').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+   await popup.screenshot({path:path.join(root,'popup-candidate.png')});
+ });
 }catch(e){console.error(e);cases.push({name:'setup-or-run',pass:false,error:String(e)});}finally{await ctx?.close();await writeFile(path.join(root,'browser-integration-result.json'),JSON.stringify({scope:'mock Qianfan pages only; no real product/lottery submission',passed:cases.filter(c=>c.pass).length,total:cases.length,cases},null,2));}
 if(cases.some(c=>!c.pass))process.exitCode=1;

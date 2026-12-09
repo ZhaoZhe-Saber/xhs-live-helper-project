@@ -4,7 +4,7 @@ importScripts('vendor/bzip2.js','vendor/sherpa-onnx-wasm-nodejs.js','vendor/sher
 const ARCHIVE='https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2';
 const HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
 const FILES={'model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
-let engine=null,stream=null,wasm=null,prepared=null,working=false,voice=false,quiet=0,frames=0,preRoll=[],segments=0;
+let engine=null,stream=null,wasm=null,prepared=null,working=false,voice=false,quiet=0,frames=0,preRoll=[],segments=0,lastPartial='',lastPartialAt=0;
 const post=(type,data={})=>self.postMessage({type,...data});
 const digest=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-local-model-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
@@ -32,7 +32,7 @@ async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes
   wasm=await Module({locateFile:name=>new URL('vendor/'+name,self.location).href,print:()=>{},printErr:()=>{}});
   for(const[name,bytes]of Object.entries(prepared))wasm.FS.writeFile('/'+name,bytes);
   prepared=null;
-  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/model.int8.onnx'},tokens:'/tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:2.4,rule2MinTrailingSilence:0.8,rule3MinUtteranceLength:8});
+  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/model.int8.onnx'},tokens:'/tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:2.4,rule2MinTrailingSilence:0.8,rule3MinUtteranceLength:7});
   if(!engine.handle)throw Error('本地语音引擎初始化失败。');stream=engine.createStream();
   post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:26355706});
 }
@@ -41,7 +41,19 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
   else stream.acceptWaveform(16000,pcm);
   frames+=pcm.length;quiet=loud?0:quiet+pcm.length;
   while(engine.isReady(stream))engine.decode(stream);
-  if(quiet>=12800||frames>=128000||engine.isEndpoint(stream)){
+  // Emit a partial candidate while the speaker is still talking. A long sentence
+  // may not endpoint for many seconds; matching the first usable words avoids
+  // waiting for the whole sentence. Candidate text is deduplicated in background.
+  const now=Date.now(),partial=(engine.getResult(stream)?.text||'').replace(/\s/g,'');
+  if(partial.length>=3&&partial!==lastPartial&&now-lastPartialAt>=1200&&!engine.isEndpoint(stream)){
+    lastPartial=partial;lastPartialAt=now;
+    post('text',{text:partial.slice(0,240),at:now,candidate:true,partial:true});
+  }
+  // Complete number commands need a short pause to distinguish an instruction
+  // from a sentence that only starts with one. Other speech uses normal endpoints.
+  const settled=quiet>=6400?(engine.getResult(stream)?.text||'').normalize('NFKC').replace(/\s/g,''):'';
+  const numberEnded=quiet>=6400&&/^(?:请|麻烦|帮我|现在)?(?:切换到|换到|切到|换)?[0-9零〇一二两三四五六七八九十百千]+号[。！？]?$/.test(settled);
+  if(numberEnded||quiet>=12800||frames>=112000||engine.isEndpoint(stream)){
     // Consume the last feature frames before reading a completed segment.
     stream.inputFinished();
     while(engine.isReady(stream))engine.decode(stream);
@@ -49,9 +61,9 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
     const command=/^(?:换|切到|切换到|暂停弹卡|恢复弹卡|停止自动操作)/.test(text.replace(/[，。！？、\s]/g,''));
     // Export only counters outside the engine for ordinary speech. No transcript
     // is retained. Candidate commands still need strict parsing in background.
-    post('segment',{count:++segments,outcome:command?'command':text?'speech':'empty'});
-    if(command)post('text',{text:text.slice(0,240)});
-    stream.free();stream=engine.createStream();voice=false;quiet=0;frames=0;preRoll=[];
+    post('segment',{count:++segments,outcome:command?'command':text?'speech':'empty',text:text.slice(0,80)});
+    if(text)post('text',{text:text.slice(0,240),at:Date.now(),candidate:true});
+    stream.free();stream=engine.createStream();voice=false;quiet=0;frames=0;preRoll=[];lastPartial='';lastPartialAt=0;
   }
 }
 setInterval(()=>post('worker-alive'),5000);

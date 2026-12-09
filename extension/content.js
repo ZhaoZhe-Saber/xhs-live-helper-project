@@ -1,7 +1,7 @@
 (()=>{
   if(globalThis.__QF_HELPER__)return;
   if(location.origin!=='https://ark.xiaohongshu.com')return;
-  const boot=crypto.randomUUID();let armed=null,heartbeat=null,busy=false,cancelEpoch=0;
+  const boot=crypto.randomUUID();let armed=null,heartbeat=null,port=null,watching=false,busy=false,cancelEpoch=0,lastCardClickAt=0;
   const clean=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
   const visible=e=>{if(!e?.isConnected||e.closest('[hidden],[aria-hidden="true"]'))return false;const v=e.ownerDocument.defaultView,s=v.getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0&&r.width>1&&r.height>1;};
   const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -36,12 +36,55 @@
     const all=[...scope.querySelectorAll(selector)].filter(e=>visible(e)&&match(label(e)));
     return all.filter(e=>!all.some(other=>other!==e&&other.contains(e)));
   }
-  const explaining=e=>/^(结束讲解|停止讲解|讲解中)$/.test(label(e));
-  const showingCard=e=>/^弹卡中/.test(label(e));
+  const explaining=e=>/^(结束讲解|停止讲解|讲解中|正在讲解)$/.test(label(e));
+  // Vendor labels observed or reported: 弹卡, 弹卡中(15s), 弹出卡片, 发卡片,
+  // 发卡, 展示卡片. Accept any visible button/div containing both 弹 and 卡
+  // (not necessarily adjacent), or the word 卡片. Keep the clickable filter so
+  // a product title like 「卡片项链」 is not mistaken for the action.
+  function cardLabel(value){
+    const text=typeof value==='string'?value:label(value);
+    return (/弹/.test(text)&&/卡/.test(text))||/卡片/.test(text)||/发卡/.test(text);
+  }
+  function clickableLike(e){
+    if(e.matches('button,[role="button"],a,[tabindex]'))return true;
+    const cls=String(e.className||'');
+    if(/(^|[\s_-])(?:btn|button)(?:$|[\s_-])/i.test(cls))return true;
+    if(/(^|\s)card(?:$|\s)/i.test(cls))return true;
+    try{return getComputedStyle(e).cursor==='pointer';}catch{return false;}
+  }
+  function cardState(e){
+    const text=label(e);
+    if(/弹卡中|卡片中|发卡中|展示中/.test(text))return 'cooling';
+    if(!cardLabel(text))return 'other';
+    return disabled(e)?'disabled':'ready';
+  }
+  function cardControls(scope){
+    const all=[...scope.querySelectorAll('button,[role="button"],a,[tabindex],div,span')].filter(e=>visible(e)&&cardLabel(e)&&clickableLike(e));
+    // Keep the innermost candidate: the action row also contains the word 弹卡,
+    // but clicking the row does nothing. The actual button/div must win.
+    return all.filter(e=>!all.some(other=>other!==e&&e.contains(other)));
+  }
   function buttons(row){
-    const scope=row.querySelector('.goods-card__action-row')||row;
-    const selector='button,[role="button"],.goods-card__action-btn';
-    return {explain:controls(scope,selector,t=>/^(讲解|开始讲解|结束讲解|停止讲解|讲解中)$/.test(t)),card:controls(scope,selector,t=>/^弹卡(?:中(?:[（(]?\d+(?:\.\d+)?(?:s|秒)[)）]?)?)?$/.test(t))};
+    const selector='button,[role="button"],a,.goods-card__action-btn,[class*="btn"],[class*="button"],[tabindex]';
+    return {
+      explain:controls(row,selector,t=>/^(讲解|开始讲解|结束讲解|停止讲解|讲解中|正在讲解)$/.test(t)),
+      card:cardControls(row)
+    };
+  }
+  // The vendor sometimes renders the card action inside the row, sometimes in a
+  // floating action bar. Only accept a floating button when it is unique AND
+  // exactly one product is explaining, so a neighbouring product can't be hit.
+  function cardButton(row){
+    const local=buttons(row).card;
+    if(local.length===1)return local[0];
+    if(local.length>1){const ready=local.filter(e=>cardState(e)==='ready');return ready.length===1?ready[0]:null;}
+    const all=[...document.querySelectorAll('button,[role="button"],a,[tabindex],[class*="btn"],[class*="button"],[class*="card"],[class*="action"]')].filter(e=>visible(e)&&cardLabel(e)&&cardState(e)==='ready'&&clickableLike(e));
+    const unique=all.filter(e=>!all.some(other=>other!==e&&e.contains(other)));
+    if(unique.length!==1)return null;
+    const owner=unique[0].closest('.goods-card');
+    if(owner&&owner!==row)return null;
+    const explainingRows=rows().filter(candidate=>buttons(candidate).explain.some(explaining));
+    return explainingRows.length===1&&explainingRows[0]===row?unique[0]:null;
   }
   function disabled(e){for(let p=e;p&&p!==document.body;p=p.parentElement){if(p.disabled||p.getAttribute('aria-disabled')==='true'||/(?:^|\s)(?:is-)?disabled(?:-btn)?(?:\s|$)/.test(p.className||'')||getComputedStyle(p).pointerEvents==='none')return true;}return false;}
   function hit(e){if(!visible(e)||disabled(e))return false;const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>innerWidth||y>innerHeight)return false;const top=document.elementFromPoint(x,y);return top===e||e.contains(top);}
@@ -149,45 +192,95 @@
       const matches=rows().map(row=>({row,p:rowData(row)})).filter(({p})=>p.seq&&(p.id===m.product.id||p.seq===m.product.seq));
       const matched=matches.length===1?matches[0]:null;
       if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:'目标商品已变化或编号不唯一，本次未点击。请核对中控后再说一次。'};
-      const {row,p}=matched;
-      const b=buttons(row),c=m.kind==='switch'?b.explain:b.card;if(c.length!==1)return {ok:false,skipped:true,message:`${p.seq}号${m.kind==='switch'?'讲解':'弹卡'}按钮${c.length?'不唯一':'未读到'}，本次未点击。`};
-      if(m.kind==='card'&&(b.explain.length!==1||!explaining(b.explain[0])))return {ok:false,skipped:true,message:`${p.seq}号已不在讲解，停止该商品循环。`};
-      if(m.kind==='card'&&(label(c[0])!=='弹卡'||disabled(c[0])))return {ok:true,waiting:true};
-      if(m.kind==='switch'&&explaining(c[0]))return {ok:true,already:true,dry:!m.allowWrite,message:`${p.seq}号已在讲解，未点击。`};
-      if(!m.allowWrite)return {ok:true,dry:true,message:`试运行：${m.kind==='switch'?'讲解':'弹卡'}${p.seq}号，未点击。`};
-      if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
-      if(!hit(c[0])){row.scrollIntoView({block:'center',behavior:'instant'});await sleep(150);}
-      if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
-      const current=rows().map(rowData).filter(p=>p.seq&&(p.id===m.product.id||p.seq===m.product.seq));
-      if(!valid()||current.length!==1||current[0].id!==m.product.id||current[0].seq!==m.product.seq||rowData(row).id!==m.product.id||rowData(row).seq!==m.product.seq||!hit(c[0]))return {ok:false,skipped:true,message:'按钮被遮挡或目标商品发生变化，本次未点击。'};
-      if(m.kind==='switch'&&!/^(讲解|开始讲解)$/.test(label(c[0])))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
-      if(m.kind==='card'&&label(c[0])!=='弹卡')return {ok:true,waiting:true};
-      if(m.kind==='card'&&(!b.explain[0].isConnected||!explaining(b.explain[0])))return {ok:false,skipped:true,message:'讲解已结束，本次未弹卡。'};
-      const clickedAt=Date.now();
-      c[0].click();
-      for(let i=0;i<20;i++){
-        if(i)await sleep(100);
-        if(!valid())return {ok:false,uncertain:true,message:'点击后页面状态中断。请在中控检查结果。'};
-        let confirmedRow=row;
-        if(!row.isConnected){
-          const updated=rows().filter(candidate=>{
-            const data=rowData(candidate);
-            return data.seq&&(data.seq===p.seq||data.id===p.id);
-          });
-          if(updated.length!==1)continue;
-          confirmedRow=updated[0];
+      const {row,p}=matched,b=buttons(row);
+      if(m.kind==='switch'){
+        if(b.explain.length!==1)return {ok:false,skipped:true,message:`${p.seq}号讲解按钮${b.explain.length?'不唯一':'未读到'}，本次未点击。`};
+        const explain=b.explain[0];
+        if(explaining(explain))return {ok:true,already:true,dry:!m.allowWrite,message:`${p.seq}号已在讲解，未点击。`};
+        if(!m.allowWrite)return {ok:true,dry:true,message:`试运行：讲解${p.seq}号，未点击。`};
+        if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
+        if(!hit(explain)){row.scrollIntoView({block:'center',behavior:'instant'});await sleep(150);}
+        if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
+        const current=rows().map(rowData).filter(item=>item.seq&&(item.id===m.product.id||item.seq===m.product.seq));
+        if(!valid()||current.length!==1||current[0].id!==m.product.id||current[0].seq!==m.product.seq||rowData(row).id!==m.product.id||rowData(row).seq!==m.product.seq||!hit(explain))return {ok:false,skipped:true,message:'按钮被遮挡或目标商品发生变化，本次未点击。'};
+        if(!/^(讲解|开始讲解)$/.test(label(explain)))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
+        const clickedAt=Date.now();
+        explain.click();
+        for(let i=0;i<20;i++){
+          if(i)await sleep(100);
+          if(!valid())return {ok:false,uncertain:true,message:'点击后页面状态中断。请在中控检查结果。'};
+          let confirmedRow=row;
+          if(!row.isConnected){
+            const updated=rows().filter(candidate=>{const data=rowData(candidate);return data.seq&&(data.seq===p.seq||data.id===p.id);});
+            if(updated.length!==1)continue;
+            confirmedRow=updated[0];
+          }
+          const data=rowData(confirmedRow);
+          if(data.id!==p.id||data.seq!==p.seq)continue;
+          const next=buttons(confirmedRow);
+          if(next.explain.length===1&&explaining(next.explain[0])){
+            let card=null;try{card=cardButton(confirmedRow);}catch{}
+            return {ok:true,clickedAt,cardAutomaticallyShown:Boolean(card&&cardState(card)==='cooling')};
+          }
         }
-        const data=rowData(confirmedRow);
-        if(data.id!==p.id||data.seq!==p.seq)continue;
-        const next=buttons(confirmedRow);
-        if(m.kind==='switch'&&next.explain.length===1&&explaining(next.explain[0])&&next.card.length===1&&showingCard(next.card[0]))return {ok:true,clickedAt,cardAutomaticallyShown:true};
-        if(m.kind==='card'&&next.card.length===1&&showingCard(next.card[0]))return {ok:true,clickedAt};
-      }return {ok:false,uncertain:true,message:'讲解后无法同时确认弹卡状态，已停止；不会额外点弹卡或重复讲解。'};
+        return {ok:false,uncertain:true,message:'讲解后无法确认讲解状态，已停止；不会重复点击。'};
+      }
+      // Repeated card loop: only click when the explain state is still active and
+      // the card action is ready. Cooling/disabled/missing are benign waits, not
+      // errors, so the background loop can retry without tearing down listening.
+      if(b.explain.length!==1||!explaining(b.explain[0]))return {ok:false,skipped:true,reason:'explain-ended',message:`${p.seq}号已不在讲解，停止该商品循环。`};
+      if(Date.now()-lastCardClickAt<1500)return {ok:true,waiting:true,reason:'card-lock'};
+      const card=cardButton(row);
+      if(!card)return {ok:true,waiting:true,reason:'card-button-missing'};
+      const state=cardState(card);
+      if(state==='cooling')return {ok:true,waiting:true,reason:'card-cooling'};
+      if(state!=='ready'||disabled(card))return {ok:true,waiting:true,reason:'card-disabled'};
+      if(!m.allowWrite)return {ok:true,dry:true,message:`试运行：应弹卡${p.seq}号，未点击。`};
+      if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
+      if(!hit(card)){try{card.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(150);}
+      if(!hit(card))return {ok:true,waiting:true,reason:'card-offscreen'};
+      if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
+      const current=rows().map(rowData).filter(item=>item.seq&&(item.id===m.product.id||item.seq===m.product.seq));
+      if(!valid()||current.length!==1||current[0].id!==m.product.id||current[0].seq!==m.product.seq||rowData(row).id!==m.product.id||rowData(row).seq!==m.product.seq||cardButton(row)!==card||cardState(card)!=='ready')return {ok:false,skipped:true,reason:'card-changed',message:'弹卡按钮被遮挡或商品发生变化，本次未点击。'};
+      const clickedAt=Date.now();lastCardClickAt=clickedAt;
+      try{card.click();}catch{return {ok:false,transient:true,message:'点击弹卡按钮失败，稍后重试。'};}
+      for(let i=0;i<12;i++){
+        if(i)await sleep(100);
+        if(!valid())return {ok:false,uncertain:true,message:'弹卡后页面状态中断，请在中控检查。'};
+        if(!row.isConnected)break;
+        const again=cardButton(row);
+        if(!again||cardState(again)!=='ready')return {ok:true,clickedAt};
+      }
+      return {ok:true,clickedAt,unconfirmed:true};
     }finally{busy=false;}
+  }
+  const runtimeAlive=()=>{try{return Boolean(chrome.runtime?.id);}catch{return false;}};
+  function stopHeartbeat(){if(heartbeat){clearInterval(heartbeat);heartbeat=null;}}
+  function startHeartbeat(){
+    if(heartbeat)return;
+    heartbeat=setInterval(()=>{
+      if(!runtimeAlive()){stopHeartbeat();stopPort();return;}
+      // A single failed send can mean the MV3 worker is restarting. Keep the
+      // timer alive so the next message wakes it instead of silently disarming.
+      chrome.runtime.sendMessage({to:'background',type:'heartbeat',boot}).catch(()=>{});
+    },1000);
+  }
+  function stopPort(){try{port?.disconnect();}catch{}port=null;}
+  function startPort(){
+    if(port||!runtimeAlive())return;
+    try{
+      port=chrome.runtime.connect({name:'qf-keepalive'});
+      port.onMessage.addListener(()=>{});
+      port.onDisconnect.addListener(()=>{
+        port=null;
+        if(watching&&runtimeAlive())setTimeout(startPort,800);
+      });
+      port.postMessage({type:'ping',boot,at:Date.now()});
+    }catch{port=null;if(watching)setTimeout(startPort,800);}
   }
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(sender.id!==chrome.runtime.id||m?.to!=='content')return;
-    if(m.type==='stop'){armed=null;cancelEpoch++;reply({ok:true});return;}
+    if(m.type==='stop'){armed=null;cancelEpoch++;watching=false;stopHeartbeat();stopPort();reply({ok:true});return;}
     (async()=>{
       if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};
       if(m.type==='lottery-config'){
@@ -195,8 +288,8 @@
         const fields=panel&&lotterySnapshot().ready?lotteryFields(panel.panel):null;
         return {ok:true,digest:fields?await hash(fields):null};
       }
-      if(m.type==='watch'){if(!heartbeat){heartbeat=setInterval(()=>chrome.runtime.sendMessage({to:'background',type:'heartbeat',boot}).then(r=>{if(!r?.ok){clearInterval(heartbeat);heartbeat=null;armed=null;cancelEpoch++;}}).catch(()=>{clearInterval(heartbeat);heartbeat=null;armed=null;cancelEpoch++;}),1000);}return{ok:true};}
-      if(m.type==='unwatch'){clearInterval(heartbeat);heartbeat=null;armed=null;cancelEpoch++;return{ok:true};}
+      if(m.type==='watch'){watching=true;startHeartbeat();startPort();return{ok:true};}
+      if(m.type==='unwatch'){watching=false;stopHeartbeat();stopPort();armed=null;cancelEpoch++;return{ok:true};}
       if(m.type==='arm'){
         const version=cancelEpoch;
         const s=await snapshot();

@@ -1,17 +1,65 @@
-import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,commandHint,productConflicts,suggestAliases,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,commandHint,productConflicts,suggestAliases,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0;
+let cardTimer=null,cardMisses=0,lastCardClick=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
 let audioGeneration=0, preparingModel=false, voiceRequest=0;
+function defaultRuntime(modelPrepared){
+  return {enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:modelPrepared?'已下载':'待检查'}};
+}
+async function saveRuntime(){
+  if(!state)return;
+  const r=state.runtime;
+  try{
+    await chrome.storage.session.set({runtime:{enabled:r.enabled,listening:r.listening,session:r.session,liveWrites:r.liveWrites,controlTab:r.controlTab,screenTab:r.screenTab,cardPaused:r.cardPaused,current:r.current,cardClicks:r.cardClicks,model:r.model,lastCommand:r.lastCommand,recognition:r.recognition}});
+  }catch{}
+}
+async function validateRestoredTabs(){
+  const r=state?.runtime;if(!r?.enabled)return;
+  const [control,screen]=await Promise.all([r.controlTab,r.screenTab].map(id=>id==null?null:chrome.tabs.get(id).catch(()=>null)));
+  const onArk=tab=>tab?.url?.startsWith('https://ark.xiaohongshu.com/');
+  if(!onArk(control)||!onArk(screen))await shutdown('恢复自动操作时发现中控或大屏已关闭，全部任务已停止。');
+}
 async function init(){
   if(initialized)return initialized;
   initialized=(async()=>{
-    const data=await chrome.storage.local.get(['config','modelPrepared']);
-    state={...initial,...data.config,runtime:{enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:data.modelPrepared?'已下载':'待检查'}}};
+    const [data,session]=await Promise.all([
+      chrome.storage.local.get(['config','modelPrepared']),
+      chrome.storage.session.get('runtime').catch(()=>({}))
+    ]);
+    const saved=session?.runtime||null;
+    state={...initial,...data.config,runtime:defaultRuntime(data.modelPrepared)};
+    if(saved){
+      const r=state.runtime;
+      for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition'])if(key in saved)r[key]=saved[key];
+      if(r.model?.state==='已下载')r.model={state:'已下载'};
+    }
     recoverLedger(state.ledger);
-    await stopAudio();
-    await chrome.alarms.clear('qf-recovery');
+    const r=state.runtime;
+    if(saved?.enabled&&r.session){
+      q.start();
+      q.paused=!!r.cardPaused;
+      if(r.current)q.current=r.current;
+      clock=new Clock(Date.now());
+      try{
+        const offscreen=(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length>0;
+        if(r.listening&&!offscreen){r.listening=false;r.audioPhase=null;}
+      }catch{}
+      await chrome.alarms.create('qf-recovery',{periodInMinutes:1});
+      if(q.current&&r.liveWrites?.products)startCardLoop();
+      await log('已从浏览器休眠中恢复本场自动操作。','warn');
+      setTimeout(()=>void validateRestoredTabs(),0);
+    }else{
+      if(saved){
+        for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition'])delete r[key];
+        Object.assign(r,defaultRuntime(data.modelPrepared));
+        state.runtime=r;
+      }
+      await stopAudio();
+      await chrome.alarms.clear('qf-recovery');
+    }
     await save();
+    void saveRuntime();
   })();
   return initialized;
 }
@@ -34,6 +82,8 @@ async function currentTab(){
 }
 async function stopAudio(){
   audioGeneration++;
+  stopCardLoop();
+  voiceSnapshot=null;
   const runtime=state.runtime;
   runtime.listening=false;
   runtime.audioPhase=null;
@@ -54,12 +104,13 @@ async function stopAudio(){
       await chrome.offscreen.closeDocument();
     }
   }catch{}
+  void saveRuntime();
 }
 async function shutdown(reason='所有自动操作已停止。'){
-  epoch++;q.stop();if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
+  epoch++;q.stop();stopCardLoop();voiceSnapshot=null;if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await stopAudio();
-  for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');await log(reason,'warn');
+  for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');await log(reason,'warn');void saveRuntime();
 }
 async function fresh(full=false,lottery=false){const [control,screen]=await Promise.all([snap(state.runtime.controlTab,full,lottery),snap(state.runtime.screenTab)]);return {control,screen};}
 async function bind(){
@@ -127,8 +178,25 @@ async function start(){
     await chrome.alarms.clear('qf-recovery');
     throw Error('启动已取消。');
   }
+  void saveRuntime();
+}
+// A dedicated paced loop, independent of ASR or the lottery clock. The MV3 port
+// and alarms in init() keep the service worker alive; this interval only decides
+// when to try the next card. Every attempt still re-arms and re-checks the page.
+function stopCardLoop(){
+  if(cardTimer){clearInterval(cardTimer);cardTimer=null;}
+  void chrome.alarms.clear('qf-card').catch(()=>{});
+}
+function startCardLoop(){
+  if(cardTimer)return;
+  cardTimer=setInterval(()=>{
+    if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused){stopCardLoop();return;}
+    void processQueue();
+  },1200);
+  void chrome.alarms.create('qf-card',{periodInMinutes:1}).catch(()=>{});
 }
 async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&!q.pendingSwitch&&!q.pendingLottery))return;pumping=true;try{await q.pump(async(task,cancelled)=>{
+  if(task.kind==='card'&&Date.now()-lastCardClick<2500)return {ok:true,waiting:true,reason:'card-throttle'};
   const {control,screen}=await fresh();
   if(cancelled())return {ok:false};
   const error=gate(state.binding,state.runtime.session,control,screen);if(error){await shutdown(error);return {ok:false};}
@@ -141,7 +209,15 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   const allowProduct=liveProduct||Boolean(trial&&r.listening&&trial.session===s.id&&trial.id===task.product.id&&trial.seq===task.product.seq&&task.product.trialKey===trial.key&&Date.now()<trial.until);
   const audioVersion=audioGeneration;
   if(trial&&allowProduct)r.productTrial=null;
-  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery});if(!auth?.ok){await shutdown('页面授权失败，已停止。');return{ok:false};}
+  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery});
+  if(!auth?.ok){
+    if(task.kind==='card'){
+      cardMisses++;
+      if(cardMisses>8){q.current=null;r.current=null;stopCardLoop();void saveRuntime();await log('弹卡授权连续失败，已停止该商品循环；语音监听不受影响。','warn');}
+      return {ok:true,waiting:true,reason:'arm-failed'};
+    }
+    await shutdown('页面授权失败，已停止。');return{ok:false};
+  }
   if(cancelled())return{ok:false};
   if(task.kind==='lottery'){
     const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
@@ -150,23 +226,56 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
     if(!res||res.uncertain)await shutdown('抽奖结果不明，所有任务已停止。请人工检查，程序不重试。');return res;
   }
-  if(task.kind==='card'&&!liveProduct){q.current=null;return {ok:true,waiting:true};}
+  if(task.kind==='card'&&!liveProduct){q.current=null;r.current=null;stopCardLoop();return {ok:true,waiting:true};}
   if(cancelled())return{ok:false};const res=await message(r.controlTab,{type:'execute',kind:task.kind,product:task.product,token,boot:s.controlBoot,allowWrite:allowProduct&&audioVersion===audioGeneration&&(liveProduct?r.liveWrites?.productKey===permit.productKey:Date.now()<trial.until),deadline:liveProduct?undefined:trial?.until});
   if(cancelled()){
     if(res?.clickedAt)await log('商品操作已发出，随后被取消。请在中控查看当前商品。','warn');
     return {ok:false,cancelled:true};
   }
-  if(res?.already||res?.skipped){await log(res.message,res.skipped?'warn':'info');if(task.kind==='card'){q.current=null;r.current=null;}return {...res,ok:false,skipped:true};}
-  if(res?.dry){await log(res.message||`试运行：应讲解${task.product.seq}号；未点击。`);return res;}
-  if(res?.ok){
+  if(!res){
+    if(task.kind==='card'){
+      cardMisses++;
+      if(cardMisses>12){q.current=null;r.current=null;stopCardLoop();await log('连续无法读取弹卡按钮，已停止该商品循环；请检查中控页面。','warn');return{ok:true,stopped:true};}
+      return {ok:true,waiting:true,reason:'no-response'};
+    }
+    await shutdown('页面无响应，已停止全部任务。');return {ok:false};
+  }
+  if(res.waiting){
+    if(task.kind==='card'){
+      cardMisses=0;
+      if(res.reason==='explain-ended'){q.current=null;r.current=null;stopCardLoop();void saveRuntime();await log('该商品已结束讲解，停止循环弹卡。');}
+    }
+    return res;
+  }
+  if(res.already||res.skipped){
+    await log(res.message,res.skipped?'warn':'info');
+    if(task.kind==='card'){q.current=null;r.current=null;stopCardLoop();void saveRuntime();}
+    else if(task.kind==='switch'&&res.already&&!res.dry){r.current=task.product;q.current=task.product;r.cardClicks=0;cardMisses=0;lastCardClick=0;startCardLoop();void saveRuntime();}
+    return {...res,ok:false,skipped:true};
+  }
+  if(res.dry){await log(res.message||`试运行：应讲解${task.product.seq}号；未点击。`);return res;}
+  if(res.ok){
     if(task.kind==='switch'){
       r.current=task.product;
       r.lastProductClick={seq:task.product.seq,at:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt};
-      await log(`已点击讲解${task.product.seq}号，页面确认自动弹卡。`);
+      r.cardClicks=0;cardMisses=0;lastCardClick=0;
+      await log(`已点击讲解${task.product.seq}号，开始循环弹卡。`);
+      startCardLoop();
+      void saveRuntime();
+    }else if(task.kind==='card'){
+      lastCardClick=res.clickedAt||Date.now();r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
+      if(r.cardClicks===1||r.cardClicks%20===0)await log(`已弹卡${task.product.seq}号（本商品第${r.cardClicks}次）。`);
     }
+  }else if(task.kind==='card'&&res.transient){
+    cardMisses++;
+    if(cardMisses>12){q.current=null;r.current=null;stopCardLoop();await log('弹卡按钮连续异常，已停止该商品循环；语音监听不受影响。','warn');}
+    else await log(`等待弹卡按钮（${res.message||'页面暂时不可用'}）。`,'warn');
   }else await shutdown(res?.message||'页面异常，已停止全部任务。');
   return res;
-});}catch{await shutdown('任务执行异常，全部操作已停止，请检查页面。');}finally{pumping=false;if(state?.runtime.enabled&&(q.pendingLottery||q.pendingSwitch))queueMicrotask(()=>void processQueue());}}
+});}catch(e){
+  if(q.current){cardMisses++;await log('弹卡循环遇到页面异常，正在重试。','warn');if(cardMisses>12){q.current=null;state.runtime.current=null;stopCardLoop();await log('弹卡循环多次异常，已停止该商品；语音监听不受影响。','warn');}}
+  else await shutdown('任务执行异常，全部操作已停止，请检查页面。');
+}finally{pumping=false;if(state?.runtime.enabled&&q.current&&state.runtime.liveWrites?.products)startCardLoop();if(state?.runtime.enabled&&(q.pendingLottery||q.pendingSwitch))queueMicrotask(()=>void processQueue());}}
 async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<750)return;lastTickAt=Date.now();tickBusy=true;try{
   const version=epoch;
   const {control,screen}=await fresh();if(version!==epoch||!state.runtime.enabled)return;
@@ -179,27 +288,34 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
   }
   void processQueue();
 }finally{tickBusy=false;}}
-async function voice(text,recognizedAt){
+let voiceSnapshot=null,voiceSnapshotAt=0;
+async function voiceControl(force=false){
+  const r=state.runtime;
+  if(!force&&voiceSnapshot&&Date.now()-voiceSnapshotAt<2000)return voiceSnapshot;
+  const control=await snap(r.controlTab,true);
+  if(!control||control.boot!==r.session?.controlBoot||control.account!==r.session?.account||control.live!=='live'||control.startLabel!==r.session?.startLabel){
+    await shutdown('中控页面或直播场次已变化，请重新确认本场。');
+    return null;
+  }
+  const snapshot={control,products:updateProducts(control),at:Date.now()};
+  voiceSnapshot=snapshot;voiceSnapshotAt=snapshot.at;
+  return snapshot;
+}
+async function voice(text,recognizedAt,partial=false){
   const r=state.runtime,version=epoch,generation=audioGeneration;
   const trial=r.productTrial;
   const permitKey=r.liveWrites?.productKey;
   if(!r.enabled||!r.listening)return;
-  let cmd=parseCommand(text,[]);
+  let cmd=parseCommand(text,partial?r.products:[],{partial});
   if(cmd.type==='stop'){await shutdown('收到停止口令，全部操作及监听已停止。');return;}
   const request=++voiceRequest;
   if(cmd.type==='none'){
-    const control=await snap(r.controlTab,true);
-    if(request!==voiceRequest||version!==epoch||generation!==audioGeneration||!r.enabled||!r.listening)return;
-    if(!control||control.boot!==r.session?.controlBoot||control.account!==r.session?.account||control.live!=='live'||control.startLabel!==r.session?.startLabel){
-      await shutdown('中控页面或直播场次已变化，请重新确认本场。');
-      return;
-    }
-    const products=updateProducts(control);
-    cmd=parseCommand(text,products);
-    if(cmd.type==='none'&&cmd.reason!=='no-action')cmd=matchProductText(text,products);
+    const snapshot=await voiceControl(!partial);
+    if(!snapshot||request!==voiceRequest||version!==epoch||generation!==audioGeneration||!r.enabled||!r.listening)return;
+    cmd=parseCommand(text,snapshot.products,{partial});
   }
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
-  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
+  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
   if(cmd.type==='none')return;
   if(!deduper.accept(cmd))return;
   if(cmd.type==='pause'||cmd.type==='resume'){await setCardPaused(cmd.type==='pause');return;}
@@ -207,7 +323,7 @@ async function voice(text,recognizedAt){
     r.lastCommand.hint=`${cmd.product.seq}号已在处理中，未重复切换。`;
     return;
   }
-  const numbered=/^(?:换到|切到|切换到|换)[0-9零〇一二两三四五六七八九十百千]+号$/.test(cmd.text);
+  const numbered=/[0-9零〇一二两三四五六七八九十百千]+号/.test(cmd.text);
   r.current=null;
   q.switchTo({...cmd.product,permitKey,recognizedAt,trialKey:numbered?trial?.key:undefined});if(['card','switch'].includes(q.activeKind))await message(state.runtime.controlTab,{type:'stop'});void processQueue();
 }
@@ -215,11 +331,10 @@ async function setCardPaused(paused){
   const r=state.runtime;
   q.paused=paused;
   r.cardPaused=paused;
-  if(paused&&q.activeKind==='card'){
-    q.generation++;
-    await message(r.controlTab,{type:'stop'});
-  }
+  if(paused){stopCardLoop();if(q.activeKind==='card'){q.generation++;await message(r.controlTab,{type:'stop'});}}
+  else if(q.current&&r.enabled&&r.liveWrites?.products)startCardLoop();
   await log(paused?'已暂停重复弹卡。':'已恢复重复弹卡。');
+  void saveRuntime();
 }
 async function audioStart(consent){
   const runtime=state.runtime;
@@ -260,6 +375,7 @@ async function audioStart(consent){
     runtime.model={state:'已下载'};
     await chrome.storage.local.set({modelPrepared:true}).catch(()=>{});
     await log('本地识别已启动，请说「换到19号」或「换＋商品简称」。');
+    void saveRuntime();
   }catch(e){
     if(!current())return;
     await stopAudio();
@@ -317,6 +433,7 @@ async function dispatch(m){await init();switch(m.type){
       clock=new Clock(Date.now());
     }
     await log(`本场已启用：${[products&&'语音商品控制',lottery&&'定时抽奖'].filter(Boolean).join('、')}。`);
+    void saveRuntime();
     break;
   }
   case 'disable-live':{
@@ -324,7 +441,7 @@ async function dispatch(m){await init();switch(m.type){
     if(!permit)break;
     if(m.feature==='products'){
       permit.products=false;permit.productKey=null;
-      q.current=null;q.pendingSwitch=null;r.current=null;
+      q.current=null;q.pendingSwitch=null;r.current=null;stopCardLoop();
       if(q.activeKind==='switch'||q.activeKind==='card'){
         q.generation++;
         await message(r.controlTab,{type:'stop'});
@@ -340,6 +457,7 @@ async function dispatch(m){await init();switch(m.type){
       if(q.activeKind==='lottery')await message(r.controlTab,{type:'stop'});
       await log('定时抽奖已关闭。若刚好到点，请查看千帆发起记录。');
     }
+    void saveRuntime();
     break;
   }
   case 'product-trial':{
@@ -427,13 +545,20 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   const popup=sender.url===chrome.runtime.getURL('popup.html'),audio=sender.url===chrome.runtime.getURL('offscreen.html');
   if(popup&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
   if(popup&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
-  if(m.type==='heartbeat'&&sender.tab?.id&&(sender.tab.id===state?.runtime.controlTab||sender.tab.id===state?.runtime.screenTab)){void tick();reply({ok:true});return;}
+  if(m.type==='heartbeat'){
+    const tab=sender.tab?.id;
+    void init().then(()=>{
+      if(tab!=null&&(tab===state.runtime.controlTab||tab===state.runtime.screenTab)){void tick();reply({ok:true});}
+      else reply({ok:false,message:'not-watched'});
+    }).catch(()=>reply({ok:false}));
+    return true;
+  }
   if(audio){
     if(m.type==='worker-alive'){reply({ok:true});return;}
     if(m.type==='tick'){if(state&&(state.runtime.listening||state.runtime.audioPhase)){const r=state.runtime;r.audioStats={...m.stats,lastSoundAt:m.stats.rms>0.0005?Date.now():r.audioStats?.lastSoundAt};}void tick();reply({ok:true});return;}
     if(m.type==='audio-phase'){if(state?.runtime.audioPhase)state.runtime.audioPhase=m.phase;reply({ok:true});return;}
     if(m.type==='text'){
-      if(state?.runtime.listening)void voice(m.text,m.at).catch(()=>shutdown('语音任务异常，已停止。请重新确认本场。'));
+      if(state?.runtime.listening)void voice(m.text,m.at,m.partial===true).catch(()=>log('语音匹配异常，本次已忽略。','warn'));
       reply({ok:true});return;
     }
     if(m.type==='segment'){if(state?.runtime.listening)state.runtime.recognition={count:m.count,outcome:m.outcome,text:m.text||''};reply({ok:true});return;}
@@ -458,7 +583,24 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }));
   result.then(data=>reply({ok:true,data}),e=>reply({ok:false,message:e.message}));return true;
 });
-chrome.alarms.onAlarm.addListener(a=>{if(a.name==='qf-recovery')void tick();});
+chrome.alarms.onAlarm.addListener(a=>{
+  if(a.name==='qf-recovery')void tick();
+  if(a.name==='qf-card')void init().then(()=>processQueue());
+});
+// Long-lived port from the watched content pages. Each ping resets Chrome's
+// service-worker idle timer, and reconnect after a worker restart restores state.
+chrome.runtime.onConnect.addListener(port=>{
+  if(port.name!=='qf-keepalive')return;
+  const tab=port.sender?.tab?.id;
+  port.onMessage.addListener(m=>{
+    if(m?.type!=='ping')return;
+    try{port.postMessage({type:'pong',at:Date.now()});}catch{}
+    void init().then(()=>{if(tab!=null&&(tab===state.runtime.controlTab||tab===state.runtime.screenTab))void tick();});
+  });
+  port.onDisconnect.addListener(()=>{});
+  void init();
+});
 chrome.tabs.onRemoved.addListener(id=>{if(id===state?.runtime.controlTab||id===state?.runtime.screenTab)void shutdown('千帆或音源页面已关闭，全部任务已停止。');});
 chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
+chrome.runtime.onInstalled.addListener(()=>void init());
