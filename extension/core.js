@@ -105,10 +105,14 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   if(!s)return {type:'none',reason:'no-action',text:s};
   const control=controlCommand(s);if(control)return control;
   if(NEGATIVE.test(s))return {type:'none',reason:'negated',text:s};
+  const trigger=s.lastIndexOf('换到');
+  if(trigger<0)return {type:'none',reason:'no-trigger',text:s};
+  const target=s.slice(trigger+2).replace(/^[\s，,。！？!?、]+/,'');
+  if(!target)return {type:'none',reason:'no-trigger',text:s};
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
-  const rawNumbers=spokenNumbers(s),numbers=rawNumbers.filter(item=>hasIntent(s,item.index,item.label,partial));
+  const rawNumbers=spokenNumbers(target),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};
-  const rawExact=exactMatches(s,list),exact=rawExact.filter(hit=>hasIntent(s,hit.index,hit.label,partial));
+  const rawExact=exactMatches(target,list),exact=rawExact;
   if(numbers.length===1){
     const number=numbers[0].number,hits=list.filter(p=>p.seq===number);
     if(!hits.length){
@@ -126,7 +130,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
     if(new Set(top.map(hit=>hit.product.id)).size===1)return switchOf(top[0],s,list);
     return {type:'none',reason:'ambiguous',text:s,candidates:top.slice(0,3)};
   }
-  const fuzzy=matchProductText(text,list,{partial});
+  const fuzzy=matchProductText(target,list,{partial});
   if(fuzzy.type==='switch'||fuzzy.reason==='ambiguous'||fuzzy.reason==='statement')return {...fuzzy,text:s};
   if(rawExact.length||rawNumbers.length)return {type:'none',reason:'statement',text:s};
   if(!list.length)return {type:'none',reason:'no-action',text:s};
@@ -135,11 +139,12 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
 export function commandHint(result){
   switch(result.reason){
     case 'missing-number':return `已听到${result.number}号，当前中控列表未读到这个编号。请在中控显示该商品。`;
+    case 'no-trigger':return '请连续说「换到＋商品简称」或「换到＋编号」；只说简称不会触发。';
     case 'incomplete-product':return `已识别商品口令，${result.number?`${result.number}号`:'目标商品'}缺少编号、名称或商品ID，已跳过。`;
     case 'ambiguous':return '听到多个商品或编号，已跳过。请只报名一个商品简称或编号。';
-    case 'statement':return '这句话提到商品但不像操作指令，未切换。请说「换到X号」或「X号看一下」。';
+    case 'statement':return '这句话提到商品但不像操作指令，未切换。请说「换到X号」或「换到＋简称」。';
     case 'negated':return '听到否定词，本次未执行。';
-    case 'no-match':return `已听到「${result.text||''}」，没有匹配到商品。直接说商品简称或编号即可，不需要固定口令。`;
+    case 'no-match':return `已听到「${result.text||''}」，没有匹配到商品。请说「换到＋简称」或「换到＋编号」。`;
     default:return '没有匹配到商品。请核对「最近商品指令」，或直接说商品简称／编号。';
   }
 }

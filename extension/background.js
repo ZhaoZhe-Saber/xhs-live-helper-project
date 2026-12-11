@@ -1,7 +1,7 @@
 import {TaskQueue,Deduper,normalize,parseCommand,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0;
-let cardTimer=null,cardMisses=0,lastCardClick=0;
+let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
@@ -213,11 +213,13 @@ function startCardLoop(){
   if(cardTimer)return;
   cardTimer=setInterval(()=>{
     if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused||state.runtime.pageLock==='lottery'){if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused)stopCardLoop();return;}
+    if(Date.now()<nextCardAt)return;
     void processQueue();
   },1200);
   void chrome.alarms.create('qf-card',{periodInMinutes:1}).catch(()=>{});
 }
 async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&!q.pendingSwitch&&!q.pendingLottery))return;pumping=true;try{await q.pump(async(task,cancelled)=>{
+  if(task.kind==='card'&&Date.now()<nextCardAt)return {ok:true,waiting:true,reason:'card-pacing'};
   if(task.kind==='card'&&Date.now()-lastCardClick<2500)return {ok:true,waiting:true,reason:'card-throttle'};
   const {control,screen}=await fresh();
   if(cancelled())return {ok:false};
@@ -275,7 +277,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(res.already||res.skipped){
     await log(res.message,res.skipped?'warn':'info');
     if(task.kind==='card'){q.current=null;r.current=null;stopCardLoop();void saveRuntime();}
-    else if(task.kind==='switch'&&res.already&&!res.dry){r.current=task.product;q.current=task.product;r.cardClicks=0;cardMisses=0;lastCardClick=0;startCardLoop();void saveRuntime();}
+    else if(task.kind==='switch'&&res.already&&!res.dry){r.current=task.product;q.current=task.product;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;startCardLoop();void saveRuntime();}
     return {...res,ok:false,skipped:true};
   }
   if(res.dry){await log(res.message||`试运行：应讲解${task.product.seq}号；未点击。`);return res;}
@@ -283,12 +285,12 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     if(task.kind==='switch'){
       r.current=task.product;
       r.lastProductClick={seq:task.product.seq,at:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt};
-      r.cardClicks=0;cardMisses=0;lastCardClick=0;
+      r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=res.clickedAt+20000;
       await log(`已点击讲解${task.product.seq}号，开始循环弹卡。`);
       startCardLoop();
       void saveRuntime();
     }else if(task.kind==='card'){
-      lastCardClick=res.clickedAt||Date.now();r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
+      lastCardClick=res.clickedAt||Date.now();nextCardAt=lastCardClick+20000;r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
       if(r.cardClicks===1||r.cardClicks%20===0)await log(`已弹卡${task.product.seq}号（本商品第${r.cardClicks}次）。`);
     }
   }else if(task.kind==='card'&&res.transient){

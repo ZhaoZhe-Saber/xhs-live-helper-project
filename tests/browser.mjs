@@ -20,7 +20,7 @@ try{
  control=await ctx.newPage();await control.goto('https://ark.xiaohongshu.com/live_center_control');screen=await ctx.newPage();await screen.goto('https://ark.xiaohongshu.com/iframe/live_screen/operation?roomId=TEST_ROOM_ID_001');
  await test('side panel loads actual MV3 and defaults to no real clicks',async()=>{const r=await message('state');assert.equal(r.ok,true);assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.acceptance.productClicks,false);assert.equal(r.data.acceptance.lotteryClicks,false);});
  await test('the control page offers connection and reads exact product sequence and ID',async()=>{await foreground(control);await popup.locator('#bind').click();const s=await poll(async()=>{const r=await message('state');return r?.data?.binding?.account?r.data:null;});assert.equal(s.runtime.products.length,2);assert.equal(s.runtime.products[0].seq,19);assert.equal(s.runtime.products[0].id,'abcdef000019');});
- await test('aliases save by ID and reject conflicts',async()=>{let r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['链子']}});assert.equal(r.ok,false);r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['耳环']}});assert.equal(r.ok,true);const cmd=(await message('test',{text:'换链子'})).data;assert.equal(cmd.product.id,'abcdef000019');});
+ await test('aliases save by ID and reject conflicts',async()=>{let r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['链子']}});assert.equal(r.ok,false);r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['耳环']}});assert.equal(r.ok,true);const cmd=(await message('test',{text:'换到链子'})).data;assert.equal(cmd.product.id,'abcdef000019');});
  await test('rules validate editable weekday/time and render preview',async()=>{let r=await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});assert.equal(r.ok,true);const s=(await message('state')).data;assert.equal(s.rules.length,1);assert.equal(s.next[0].ruleId,'one');r=await message('rules',{rules:[{id:'bad',days:[9],time:'26:00',enabled:true}]});assert.equal(r.ok,false);});
  await test('session confirmation rejects unconfirmed request and accepts live paired pages',async()=>{await foreground(screen);let r=await message('verify',{consent:false});assert.equal(r.ok,false);r=await message('verify',{consent:true});assert.equal(r.ok,true,r.message);const s=(await message('state')).data;assert.equal(s.runtime.session.room,'TEST_ROOM_ID_001');assert.ok(s.runtime.session.startLabel);});
  await test('side panel renders the required workflow, product table and schedule editor',async()=>{
@@ -275,7 +275,7 @@ try{
    await productRow.locator('input.js-main').fill('测试银饰');
    await productRow.locator('button.save').click();
    await popup.waitForFunction(()=>document.querySelector('#notice').textContent.includes('已保存'));
-   await popup.locator('#test-text').fill('测试银饰');
+   await popup.locator('#test-text').fill('换到测试银饰');
    await popup.locator('#test').click();
    await popup.waitForFunction(()=>document.querySelector('#command-result').textContent.includes('19号'));
    await popup.locator('#rules .rule .rule-time').first().fill('21:39');
@@ -312,15 +312,6 @@ try{
      assert.ok(s.runtime.products.some(p=>p.seq===77&&p.id==='newid77'));
    }finally{await control.evaluate(()=>document.querySelector('#new-product-card')?.remove());}
    await poll(async()=>{const r=await message('state');return r.data.runtime.products.length===2?r.data:null;},3000);
- });
- await test('left floating window opens as a movable popup',async()=>{
-   await foreground(popup);
-   await popup.locator('#float-window').click();
-   const floating=await poll(async()=>ctx.pages().find(page=>page.url().includes('sidepanel.html?float=1')),3000);
-   assert.ok(floating,'floating window page');
-   await floating.waitForSelector('#bind');
-   assert.equal(await floating.locator('#float-window').isHidden(),true);
-   await floating.close();
  });
  await test('side panel has no popup, dashboard or legacy detour',async()=>{
    const mini=await ctx.newPage(),miniErrors=[];mini.on('pageerror',e=>miniErrors.push(String(e)));

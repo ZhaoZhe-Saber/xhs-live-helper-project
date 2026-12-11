@@ -168,9 +168,14 @@ $('verify').addEventListener('click',()=>{
   if(!confirm('确认这是你的直播间，并且正在开播？'))return;
   void act('verify',{consent:true},'本场已确认。');
 });
-$('listen').addEventListener('click',()=>{
+$('listen').addEventListener('click',async()=>{
+  const screenTab=snapshot?.runtime?.screenTab;
+  let streamId=null;
+  if(screenTab!=null){
+    try{streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screenTab});}catch{}
+  }
   if(!confirm('确认已戴耳机，且电脑播放声不会进入直播推流？'))return;
-  void act('watch-live',{sessionConsent:true,consent:true},'监听已启动。');
+  await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{
@@ -201,11 +206,6 @@ $('copy-diagnostics').addEventListener('click',async()=>{
     catch{const area=document.createElement('textarea');area.value=data.text;document.body.append(area);area.select();document.execCommand('copy');area.remove();}
     notify('诊断日志已复制，可直接发给我。');
   }catch(error){notify(error.message,true);}
-});
-$('float-window').addEventListener('click',async()=>{
-  try{
-    await chrome.windows.create({url:chrome.runtime.getURL('sidepanel.html?float=1'),type:'popup',left:0,top:80,width:420,height:820,focused:true});
-  }catch(error){notify(`左侧小窗打开失败：${error.message||error}`,true);}
 });
 $('unlisten').addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
 $('stop').addEventListener('click',()=>{
@@ -243,6 +243,5 @@ $('save-rules').addEventListener('click',async()=>{
 });
 
 $('version').textContent=`V${chrome.runtime.getManifest().version}`;
-if(location.search.includes('float=1'))$('float-window').hidden=true;
 void refresh();setInterval(()=>void refresh(),900);
 globalThis.__SIDEPANEL_READY__=true;
