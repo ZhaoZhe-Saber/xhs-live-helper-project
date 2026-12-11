@@ -77,7 +77,8 @@ function renderProducts(){
     const row=document.createElement('div');row.className='product-row';row.dataset.id=product.id;
     const seq=document.createElement('span');seq.className='seq';seq.textContent=`#${product.seq}`;
     const name=document.createElement('span');name.className='name';name.textContent=product.name;name.title=product.name;
-    const main=document.createElement('input');main.className='js-main';main.value=product.mainAlias||'';main.placeholder='主简称';main.dataset.id=product.id;
+    const main=document.createElement('input');main.className='js-main';main.value=product.mainAlias||'';main.placeholder=product.aliasNeedsReview?'待确认简称':'主简称';main.dataset.id=product.id;
+    if(product.aliasNeedsReview){main.classList.add('review');main.title='自动简称需要人工确认';}
     const aliases=document.createElement('input');aliases.className='js-aliases';aliases.value=(product.aliases||[]).join('，');aliases.placeholder='其他别名';aliases.dataset.id=product.id;
     const save=document.createElement('button');save.className='save';save.type='button';save.textContent='保存';
     save.addEventListener('click',()=>void saveProduct(product,main.value,aliases.value));
@@ -221,4 +222,4 @@ $('save-rules').addEventListener('click',async()=>{
 
 $('version').textContent=`V${chrome.runtime.getManifest().version}`;
 void refresh();setInterval(()=>void refresh(),1500);
-globalThis.__POPUP_READY__=true;
+globalThis.__SIDEPANEL_READY__=true;

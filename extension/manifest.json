@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "千帆轻中控",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "minimum_chrome_version": "116",
   "description": "单账号直播中控。默认只试运行；本地语音、可编辑排期、身份门控及一键停止。",
   "permissions": [
@@ -10,7 +10,8 @@
     "storage",
     "alarms",
     "tabCapture",
-    "offscreen"
+    "offscreen",
+    "sidePanel"
   ],
   "host_permissions": [
     "https://ark.xiaohongshu.com/*",
@@ -24,8 +25,10 @@
     "type": "module"
   },
   "action": {
-    "default_title": "千帆轻中控",
-    "default_popup": "popup.html"
+    "default_title": "千帆轻中控"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' https://github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com https://hf-mirror.com"

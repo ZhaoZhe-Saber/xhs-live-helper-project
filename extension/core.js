@@ -147,12 +147,44 @@ export class Deduper{
   constructor(){this.last='';this.at=0;}
   accept(cmd,now=Date.now()){if(cmd.type==='none')return false;const key=[cmd.type,cmd.product?.id,cmd.product?.seq].join(':');if(this.last===key&&now-this.at<3500)return false;this.last=key;this.at=now;return true;}
 }
-export function suggestAliases(name){
+const ALIAS_MODIFIERS=['轻奢','复古','精致','气质','女款','男款','百搭','通勤','爱心','镂空','镶钻','毛衣链','耳钉','耳饰','项链','手链','戒指','新款','小众','高级','简约','法式','甜美','时尚','设计','爆款','日常','饰品','首饰','款'];
+const ALIAS_CATEGORIES=['毛衣链','锁骨链','耳钉','耳饰','耳环','项链','手链','戒指','饰品','首饰'];
+const CJK_RUN=/^[\u3400-\u9fff]+$/;
+function legacySuggestAliases(name){
   const clean=String(name).replace(/^[a-zA-Z0-9·.\s]+/,'').replace(/[，,。；;].*$/,'').trim();
   const words=[...clean.matchAll(/[\u4e00-\u9fff]{2,8}/g)].map(m=>m[0]);
   return [...new Set([clean.slice(0,5),clean.slice(-3),clean.slice(-2),...words.filter(w=>w.length>=3&&w.length<=5),...['银链','锁骨链','耳环','耳钉','项链','手链','戒指'].filter(w=>clean.includes(w))].filter(w=>w&&w.length>=2&&w.length<=5))].slice(0,6);
 }
-// Conflict report used when the popup saves aliases. Auto-suggested labels are
+export function suggestAliasInfo(name){
+  const raw=String(name??'').normalize('NFKC').trim();
+  const match=raw.match(/^rorf\s*[·•.\-]?\s*([\u3400-\u9fff]+)/i);
+  if(match){
+    const run=match[1];
+    const stop=ALIAS_MODIFIERS.map(word=>({word,index:run.indexOf(word)})).filter(item=>item.index>=0).sort((a,b)=>a.index-b.index||b.word.length-a.word.length)[0];
+    let main='',needsReview=false;
+    if(stop&&stop.index>=4&&stop.index<=5){
+      main=[...run].slice(0,stop.index).join('');
+    }else if(!stop){
+      const chars=[...run];
+      if(chars.length===4||chars.length===5)main=run;
+      else if(chars.length>5){main=chars.slice(0,4).join('');needsReview=true;}
+    }else{
+      main=[...run].slice(0,Math.min(5,[...run].length)).join('');
+      needsReview=true;
+    }
+    if(main.length>=4&&main.length<=5&&CJK_RUN.test(main)){
+      const extras=ALIAS_CATEGORIES.filter(word=>run.includes(word)&&word!==main);
+      return {main,aliases:[...new Set([main,...extras])].slice(0,6),needsReview};
+    }
+  }
+  const legacy=legacySuggestAliases(name);
+  return {main:legacy[0]||'',aliases:legacy,needsReview:false};
+}
+export function suggestAliases(name){
+  const info=suggestAliasInfo(name);
+  return [...new Set([info.main,...info.aliases].filter(Boolean))].slice(0,6);
+}
+// Conflict report used when the side panel saves aliases. Auto-suggested labels are
 // derived from the product name, so duplicates among them must never block a
 // save (two products ending in 「耳环」 both get that suggestion). Only values a
 // human typed still count as conflicts.

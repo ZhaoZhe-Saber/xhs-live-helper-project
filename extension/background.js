@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,commandHint,productConflicts,suggestAliases,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0;
@@ -142,9 +142,10 @@ async function bind(){
 }
 function updateProducts(control){
   const products=(control.products||[]).map(p=>{
-    const suggested=suggestAliases(p.name);
-    const aliases=state.aliases[p.id]??suggested.slice(1);
-    return {...p,mainAlias:state.mainAliases?.[p.id]??suggested[0]??'',aliases:aliases.filter(x=>x!==(state.mainAliases?.[p.id]??suggested[0]))};
+    const info=suggestAliasInfo(p.name);
+    const suggested=info.aliases.length?info.aliases:suggestAliases(p.name);
+    const mainAlias=state.mainAliases?.[p.id]??info.main??suggested[0]??'';
+    return {...p,mainAlias,aliasNeedsReview:!state.mainAliases?.[p.id]&&info.needsReview,aliases:(state.aliases[p.id]??suggested.slice(1)).filter(x=>x!==mainAlias)};
   });
   const incomplete=products.filter(p=>!p.id||!p.name||!Number.isInteger(p.seq)||p.seq<1).length;
   Object.assign(state.runtime,{control,products,productRead:{total:products.length,incomplete}});
@@ -571,7 +572,7 @@ async function dispatch(m){await init();switch(m.type){
 }return {ok:true};}
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
-  const popup=(sender.url||'').startsWith(chrome.runtime.getURL('popup.html')),dashboard=(sender.url||'').startsWith(chrome.runtime.getURL('dashboard.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=popup||dashboard;
+  const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
   if(ui&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
   if(m.type==='heartbeat'){
@@ -633,3 +634,7 @@ chrome.tabs.onRemoved.addListener(id=>{if(id===state?.runtime.controlTab||id===s
 chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());
+// Side panel is the only UI. Newer Chrome opens it directly on action click;
+// the explicit onClicked path is the Chrome 116 fallback.
+chrome.action.onClicked.addListener(tab=>{if(tab?.id!=null)void chrome.sidePanel?.open?.({tabId:tab.id}).catch(()=>{});});
+void chrome.sidePanel?.setPanelBehavior?.({openPanelOnActionClick:true}).catch(()=>{});

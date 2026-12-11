@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,suggestAliases,aliasConflicts} from '../extension/core.js';
+import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,suggestAliases,suggestAliasInfo,aliasConflicts} from '../extension/core.js';
 const products=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',aliases:['银链','复古银链']},{seq:35,id:'ear35',name:'复古耳环',aliases:['耳环']}];
 for(const[s,v]of Object.entries({'十九':19,'三十五':35,'一百零二':102,'二〇二':202,'两百':200,'19':19,'十':10,'九百九十九':999}))test('数字 '+s,()=>assert.equal(chineseNumber(s),v));
 for(const text of ['换到19号','换到十九号','换银链','切到复古银链'])test('有效口令 '+text,()=>assert.equal(parseCommand(text,products).product?.id,'silver19'));
@@ -16,6 +16,22 @@ test('主简称参与口令解析与文字预览',()=>{
 });
 test('主简称参与近似匹配',()=>{const r=matchProductText('换菱花尽语',mainAliasProducts);assert.equal(r.type,'switch');assert.equal(r.product.id,'silver19');assert.ok(r.mode==='near'||r.mode==='pinyin');});
 test('主简称重复仍判歧义',()=>{const dup=[{seq:1,id:'a',name:'甲',mainAlias:'小雏菊',aliases:[]},{seq:2,id:'b',name:'乙',mainAlias:'小雏菊',aliases:[]}];assert.equal(parseCommand('换小雏菊',dup).reason,'ambiguous');assert.equal(matchProductText('换小雏菊',dup).reason,'ambiguous');});
+test('RORF核心词简称提取',()=>{
+  assert.equal(suggestAliases('RORF·浅翠心屿爱心轻奢气质感镂空镶钻毛衣链女款精致小巧百搭通勤首饰')[0],'浅翠心屿');
+  assert.equal(suggestAliases('RORF·秋日小雏菊轻奢气质感复古雏菊耳钉女款精致小巧百搭耳饰')[0],'秋日小雏菊');
+  assert.equal(suggestAliases('RORF·浅翠心屿')[0],'浅翠心屿');
+  assert.equal(suggestAliases('RORF·秋日小雏菊')[0],'秋日小雏菊');
+  assert.equal(suggestAliases('rorf·浅翠心屿爱心轻奢气质感')[0],'浅翠心屿');
+  assert.equal(suggestAliases('RORF 浅翠心屿爱心轻奢气质感')[0],'浅翠心屿');
+  assert.equal(suggestAliases('RORF-浅翠心屿爱心轻奢气质感')[0],'浅翠心屿');
+  assert.equal(suggestAliases('RORF.浅翠心屿爱心轻奢气质感')[0],'浅翠心屿');
+  const review=suggestAliasInfo('RORF·甲乙丙丁戊己庚');
+  assert.equal(review.main,'甲乙丙丁');assert.equal(review.needsReview,true);
+});
+test('非RORF商品名保留兜底建议',()=>{
+  const suggested=suggestAliases('复古银链19号项链');
+  assert.ok(suggested.length>=1);assert.ok(suggested.some(item=>item.includes('银链')));
+});
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};
   const auto=[{id:'a',seq:19,...withDefaults('RORF复古耳环')},{id:'b',seq:35,...withDefaults('RORF珍珠耳环')}];
