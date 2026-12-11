@@ -172,7 +172,11 @@ $('listen').addEventListener('click',async()=>{
   const screenTab=snapshot?.runtime?.screenTab;
   let streamId=null;
   if(screenTab!=null){
-    try{streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screenTab});}catch{}
+    try{
+      const [active]=await chrome.tabs.query({active:true,currentWindow:true});
+      if(active?.id!==screenTab)await chrome.tabs.update(screenTab,{active:true});
+      streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screenTab});
+    }catch{}
   }
   if(!confirm('确认已戴耳机，且电脑播放声不会进入直播推流？'))return;
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');

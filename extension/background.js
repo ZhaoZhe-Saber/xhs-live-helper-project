@@ -408,7 +408,7 @@ async function audioStart(consent,providedStreamId){
     try {
       if(!streamId)streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
     }catch{
-      throw Error('Chrome 未授权捕获大屏。请在大屏标签页点击扩展图标重新打开侧边栏，再点「开始监听」。');
+      throw Error('Chrome 尚未授权大屏音频。面板不用关，请在大屏标签页点一次扩展图标，再回来点「开始监听」。');
     }
     if(!current())return;
     const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId});
@@ -650,7 +650,11 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(m.type==='tick'){if(state&&(state.runtime.listening||state.runtime.audioPhase)){const r=state.runtime;r.audioStats={...m.stats,lastSoundAt:m.stats.rms>0.0005?Date.now():r.audioStats?.lastSoundAt};}void tick();reply({ok:true});return;}
     if(m.type==='audio-phase'){if(state?.runtime.audioPhase)state.runtime.audioPhase=m.phase;reply({ok:true});return;}
     if(m.type==='text'){
-      if(state?.runtime.listening)void voice(m.text,m.at,m.partial===true).catch(()=>log('语音匹配异常，本次已忽略。','warn'));
+      if(state?.runtime.listening){
+        const r=state.runtime;
+        r.recognition={count:(r.recognition?.count||0)+1,outcome:m.partial===true?'partial':'speech',text:m.text||'',at:m.at||Date.now()};
+        void voice(m.text,m.at,m.partial===true).catch(()=>log('语音匹配异常，本次已忽略。','warn'));
+      }
       reply({ok:true});return;
     }
     if(m.type==='segment'){if(state?.runtime.listening)state.runtime.recognition={count:m.count,outcome:m.outcome,text:m.text||''};reply({ok:true});return;}
