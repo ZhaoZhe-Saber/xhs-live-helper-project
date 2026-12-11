@@ -63,7 +63,7 @@ function controlCommand(s){
 }
 // ASR often inserts a date or a product code. A bare number only counts when it
 // stands alone, follows an action word, or clearly points at one product.
-function spokenNumbers(s){
+function spokenNumbers(s,force=false){
   const matches=[...s.matchAll(/([0-9零〇一二两三四五六七八九十百千]{1,6})号/g)];
   const action=/(?:切换到|换到|切到|换)/.exec(s);
   const scope=action?matches.filter(m=>m.index>=action.index):matches;
@@ -73,7 +73,7 @@ function spokenNumbers(s){
     if(number!=null&&number>0&&!found.some(item=>item.number===number))found.push({number,index:m.index,label:m[0]});
   }
   if(!found.length)return found;
-  if(action)return found;
+  if(force||action)return found;
   const first=matches[0],before=s.slice(0,first.index),after=s.slice(first.index+first[0].length);
   if(/^(?:请|麻烦|帮我|帮忙|现在|我们|那就|就|可以|给我)*$/.test(before))return found;
   if(/(?:换|切|讲|弹|上|来|要|拍|看|开|过|给|拿|买|这|那|第)/.test(before+after)&&!/(?:今天|明天|昨天|后天|前天|月|年|星期|周)/.test(s))return found;
@@ -110,7 +110,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const target=s.slice(trigger+2).replace(/^[\s，,。！？!?、]+/,'');
   if(!target)return {type:'none',reason:'no-trigger',text:s};
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
-  const rawNumbers=spokenNumbers(target),numbers=rawNumbers;
+  const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};
   const rawExact=exactMatches(target,list),exact=rawExact;
   if(numbers.length===1){

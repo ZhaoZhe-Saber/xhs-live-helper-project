@@ -35,6 +35,12 @@ test('非RORF商品名保留兜底建议',()=>{
   const suggested=suggestAliases('复古银链19号项链');
   assert.ok(suggested.length>=1);assert.ok(suggested.some(item=>item.includes('银链')));
 });
+test('换到编号带后缀和近音简称都能命中',()=>{
+  const suffix=[{seq:19,id:'silver19',name:'RORF细语流苏',mainAlias:'细语流苏',aliases:[]}];
+  assert.equal(parseCommand('换到19号链接',suffix).product.seq,19);
+  assert.equal(parseCommand('换到信语流苏',suffix).product.seq,19);
+  assert.equal(parseCommand('换到细语流苏',suffix).product.seq,19);
+});
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};
   const auto=[{id:'a',seq:19,...withDefaults('RORF复古耳环')},{id:'b',seq:35,...withDefaults('RORF珍珠耳环')}];

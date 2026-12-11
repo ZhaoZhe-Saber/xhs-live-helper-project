@@ -436,14 +436,19 @@
   function hasGoodsCard(node){
     try{return node?.nodeType===1&&(node.matches?.('.goods-card')||Boolean(node.querySelector?.('.goods-card')));}catch{return false;}
   }
+  function touchesGoodsCard(record){
+    if([...record.addedNodes,...record.removedNodes].some(hasGoodsCard))return true;
+    const target=record.target?.nodeType===1?record.target:record.target?.parentElement;
+    try{return Boolean(target?.closest?.('.goods-card'));}catch{return false;}
+  }
   function startProductObserver(){
     if(productObserver)return;
     productObserver=new MutationObserver(records=>{
-      if(!records.some(record=>[...record.addedNodes,...record.removedNodes].some(hasGoodsCard)))return;
+      if(!records.some(touchesGoodsCard))return;
       clearTimeout(productTimer);
       productTimer=setTimeout(()=>{if(runtimeAlive())chrome.runtime.sendMessage({to:'background',type:'products-changed',boot}).catch(()=>{});},350);
     });
-    productObserver.observe(document.body||document.documentElement,{childList:true,subtree:true});
+    productObserver.observe(document.body||document.documentElement,{childList:true,subtree:true,characterData:true});
   }
   startProductObserver();
 })();

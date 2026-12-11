@@ -303,11 +303,24 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(q.current){cardMisses++;await log('弹卡循环遇到页面异常，正在重试。','warn');if(cardMisses>12){q.current=null;state.runtime.current=null;stopCardLoop();await log('弹卡循环多次异常，已停止该商品；语音监听不受影响。','warn');}}
   else await shutdown('任务执行异常，全部操作已停止，请检查页面。');
 }finally{pumping=false;if(state?.runtime.enabled&&q.current&&state.runtime.liveWrites?.products)startCardLoop();if(state?.runtime.enabled&&(q.pendingLottery||q.pendingSwitch))queueMicrotask(()=>void processQueue());}}
+function adoptManualExplain(products){
+  const r=state.runtime;
+  if(!r.liveWrites?.products||q.paused||q.busy||pumping)return;
+  const active=(products||[]).filter(p=>p.id&&Number.isInteger(p.seq)&&(p.explain||[]).some(label=>/结束讲解|停止讲解|讲解中|正在讲解/.test(label)));
+  if(active.length!==1)return;
+  const p=active[0];
+  if(q.current?.id===p.id&&q.current?.seq===p.seq)return;
+  r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
+  q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;
+  startCardLoop();
+  void log(`检测到手动讲解${p.seq}号，20秒后开始弹卡循环。`);
+}
 async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<750)return;lastTickAt=Date.now();tickBusy=true;try{
   const version=epoch;
   const {control,screen}=await fresh();if(version!==epoch||!state.runtime.enabled)return;
   state.runtime.control=control;state.runtime.screen=screen;
   const error=gate(state.binding,state.runtime.session,control,screen);if(error){await shutdown(error);return;}
+  adoptManualExplain(state.runtime.products);
   for(const slot of clock?.due(state.rules,Date.now())||[]){const key=state.binding.account+':'+slot.slot;if(state.ledger[key])continue;
     const record={key,at:slot.at,observedAt:Date.now(),status:slot.missed?'missed':'claimed',ruleId:slot.ruleId};state.ledger[key]=record;await save();
     if(version!==epoch||!state.runtime.enabled)return;
@@ -683,13 +696,22 @@ chrome.tabs.onRemoved.addListener(id=>{if(id===state?.runtime.controlTab||id===s
 chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());
-// Side panel is the only UI. Capture authorization is taken while the action
-// click still owns the activeTab gesture; the stream ID is consumed later by
-// the side panel's "开始监听" button.
+// Side panel is the only UI. If the action is opened from the control tab, switch
+// to the paired data screen once, then take the capture authorization while the
+// original action-click gesture is still valid. No close/reopen dance is needed.
 chrome.action.onClicked.addListener(tab=>{
   if(tab?.id==null)return;
-  const capture=/\/iframe\/live_screen\/operation/.test(tab.url||'')?chrome.tabCapture.getMediaStreamId({targetTabId:tab.id}).then(id=>rememberCapture(tab.id,id)).catch(()=>{}):null;
-  void chrome.sidePanel?.open?.({tabId:tab.id}).catch(()=>{});
-  if(capture)void capture;
+  void (async()=>{
+    let target=tab;
+    if(!/\/iframe\/live_screen\/operation/.test(tab.url||'')){
+      const tabs=await chrome.tabs.query({}).catch(()=>[]);
+      const screen=tabs.find(item=>/\/iframe\/live_screen\/operation/.test(item.url||''));
+      if(screen){target=screen;await chrome.tabs.update(screen.id,{active:true}).catch(()=>{});}
+    }
+    await chrome.sidePanel?.open?.({tabId:target.id}).catch(()=>{});
+    if(/\/iframe\/live_screen\/operation/.test(target.url||'')){
+      try{await rememberCapture(target.id,await chrome.tabCapture.getMediaStreamId({targetTabId:target.id}));}catch{}
+    }
+  })();
 });
 void chrome.sidePanel?.setPanelBehavior?.({openPanelOnActionClick:false}).catch(()=>{});
