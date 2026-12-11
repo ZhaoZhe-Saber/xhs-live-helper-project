@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<main class="popup">
+<header class="head">
   <div class="brand">
     <div class="mark">千</div>
     <div class="brand-copy">
@@ -16,9 +16,67 @@
     </div>
     <span id="version" class="version"></span>
   </div>
-  <button id="open-dashboard" class="open" type="button"><span>打开控制台</span><span class="arrow">→</span></button>
-  <button id="stop" class="stop" type="button">急停</button>
-  <p class="hint">真实操作默认关闭 · 本地识别</p>
+</header>
+<p id="notice" class="notice" role="status" hidden></p>
+
+<main class="flow">
+  <section class="flow-row">
+    <div class="flow-copy"><span class="step">01</span><div><b>连接中控</b><small id="connect-hint">打开千帆直播中控</small></div></div>
+    <button id="bind" class="primary" type="button">连接中控</button>
+  </section>
+  <div class="session-actions" id="session-actions" hidden>
+    <button id="verify" class="text-btn" type="button">确认本场</button>
+    <button id="listen" class="text-btn" type="button">开始监听</button>
+  </div>
+
+  <section class="flow-row model-row">
+    <div class="flow-copy"><span class="step">02</span><div><b>语音模型</b><small id="model-state">待检查</small></div></div>
+    <button id="model" class="secondary" type="button">准备语音模型</button>
+    <div class="progress" id="model-progress" hidden><div id="model-bar"></div></div>
+  </section>
+
+  <section class="flow-row">
+    <div class="flow-copy"><span class="step">03</span><div><b>开启语音控制</b><small id="product-mode">监听后可用</small></div></div>
+    <label class="switch" aria-label="开启语音控制"><input id="enable-products" type="checkbox"><span></span></label>
+  </section>
+
+  <section class="flow-row">
+    <div class="flow-copy"><span class="step">04</span><div><b>定时抽奖</b><small id="draw-mode">上海时间</small></div></div>
+    <label class="switch" aria-label="定时抽奖"><input id="enable-lottery" type="checkbox"><span></span></label>
+  </section>
+
+  <div class="quick-actions">
+    <button id="pause-card" class="text-btn" type="button" hidden>暂停重复弹卡</button>
+    <button id="unlisten" class="text-btn" type="button">停止监听</button>
+    <button id="stop" class="danger-btn" type="button">急停</button>
+  </div>
+
+  <details class="more" id="more">
+    <summary>商品简称与抽奖排期</summary>
+    <div class="more-body">
+      <div class="toolbar">
+        <input id="product-search" type="search" placeholder="搜索商品" aria-label="搜索商品">
+        <label class="filter"><input id="filter-unset" type="checkbox"><span>只看未设简称</span></label>
+        <span id="product-count" class="count">0 件</span>
+      </div>
+      <div id="products" class="products"></div>
+      <div class="inline-test">
+        <input id="test-text" type="text" placeholder="测试一句话，如：换到原位水平" aria-label="文字匹配测试">
+        <button id="test" class="secondary small" type="button">测试</button>
+      </div>
+      <p id="command-result" class="result" role="status"></p>
+
+      <div class="divider"></div>
+      <div class="rules-head"><b>抽奖排期</b><div><button id="add-rule" class="text-btn" type="button">新增</button><button id="toggle-rules" class="text-btn" type="button">全开/全关</button><button id="save-rules" class="secondary small" type="button">保存</button></div></div>
+      <div id="rules" class="rules"></div>
+      <p id="rules-message" class="result" role="status"></p>
+    </div>
+  </details>
+
+  <section class="log-box">
+    <div class="log-head"><b>最近操作</b><span id="log-count"></span></div>
+    <div id="logs" class="logs"></div>
+  </section>
 </main>
 <script type="module" src="popup.js"></script>
 </body>

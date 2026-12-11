@@ -555,10 +555,11 @@ async function dispatch(m){await init();switch(m.type){
       if(!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length)await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['WORKERS'],justification:'User requested local model preparation in a worker'});
       if(!preparingModel){await stopAudio();return;}
       return await chrome.runtime.sendMessage({to:'offscreen',type:'model'});
-    }catch{
+    }catch(error){
       await stopAudio();
-      state.runtime.model={state:'准备失败'};
-      throw Error('模型准备未启动，请重试。');
+      const detail=String(error?.message||error||'未知错误').slice(0,120);
+      state.runtime.model={state:'准备失败',message:detail};
+      throw Error(`模型准备未启动：${detail}`);
     }
   }
   case 'export':{
@@ -599,7 +600,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       reply({ok:true});return;
     }
     if(m.type==='audio-error'){
-      if(preparingModel&&state)state.runtime.model={state:'准备失败'};
+      if(preparingModel&&state)state.runtime.model={state:'准备失败',message:String(m.message||'语音模块异常').slice(0,120)};
       void init().then(async()=>{await stopAudio();await log(m.message||'音源中断，请检查大屏后重新监听。','warn');});
       reply({ok:true});return;
     }
