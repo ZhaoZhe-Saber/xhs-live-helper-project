@@ -1,4 +1,4 @@
-let worker=null,stream=null,ctx=null,node=null,source=null,lease=null,lastAck=Date.now(),outstanding=0,active=false,cancel=0,lastSound=Date.now(),modelAbort=null;
+let worker=null,stream=null,ctx=null,node=null,source=null,lease=null,lastAck=Date.now(),outstanding=0,active=false,cancel=0,lastSound=Date.now(),modelAbort=null,dropped=0;
 const report=(type,data={})=>chrome.runtime.sendMessage({to:'background',type,...data}).catch(()=>{});
 function spawn(){if(worker)return;worker=new Worker('asr-worker.js');worker.onmessage=({data:m})=>{
   if(m.type==='worker-alive')void report('worker-alive');
@@ -9,7 +9,7 @@ function spawn(){if(worker)return;worker=new Worker('asr-worker.js');worker.onme
   if(m.type==='ack')outstanding=Math.max(0,outstanding-1);
   if(m.type==='error'&&!initializing)void fail(m.message);
 };worker.onerror=()=>{if(!initializing)void fail('本地语音引擎异常，请重新准备模型。');};}
-async function stop(){cancel++;active=false;modelAbort?.abort();modelAbort=null;clearInterval(lease);lease=null;stream?.getTracks().forEach(t=>t.stop());try{source?.disconnect();node?.disconnect();}catch{}if(ctx&&ctx.state!=='closed')try{await ctx.close();}catch{}worker?.terminate();worker=null;stream=null;ctx=null;node=null;source=null;outstanding=0;}
+async function stop(){cancel++;active=false;modelAbort?.abort();modelAbort=null;clearInterval(lease);lease=null;stream?.getTracks().forEach(t=>t.stop());try{source?.disconnect();node?.disconnect();}catch{}if(ctx&&ctx.state!=='closed')try{await ctx.close();}catch{}worker?.terminate();worker=null;stream=null;ctx=null;node=null;source=null;outstanding=0;dropped=0;}
 async function fail(message){await stop();void report('audio-error',{message});}
 async function prepare(){spawn();if(!worker)return;try{await ensureModelInPage();if(worker)worker.postMessage({type:'prepare'});}catch(error){void report('model-state',{state:{state:'切换备用源',percent:0,message:String(error?.message||error).slice(0,100)}});if(worker)worker.postMessage({type:'prepare'});}}
 const MODEL_MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01/resolve/main/';
@@ -110,9 +110,9 @@ async function start(id){if(active)throw Error('正在监听');const version=can
   if(version!==cancel||track.readyState!=='live')throw Error('大屏音轨已中断，请重新打开大屏。');
   await ctx.audioWorklet.addModule('capture-processor.js');if(version!==cancel)throw Error('已取消');
   node=new AudioWorkletNode(ctx,'qf-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});source.connect(node);node.connect(ctx.destination);active=true;lastAck=Date.now();lastSound=Date.now();
-  node.port.onmessage=({data:m})=>{if(!active)return;if(m.type==='pcm'){if(outstanding>=8){void fail('语音处理跟不上音源，已暂停监听；不会积压音频。');return;}outstanding++;worker.postMessage({type:'audio',pcm:m.pcm.buffer},[m.pcm.buffer]);}
+  node.port.onmessage=({data:m})=>{if(!active)return;if(m.type==='pcm'){if(outstanding>=12){dropped++;return;}outstanding++;worker.postMessage({type:'audio',pcm:m.pcm.buffer},[m.pcm.buffer]);}
     if(m.type==='tick'){if(m.rms>0.0005)lastSound=Date.now();if(Date.now()-lastSound>20000){void fail('监听页面持续没有声音，已暂停监听。请检查大屏播放。');return;}
-      chrome.runtime.sendMessage({to:'background',type:'tick',stats:{rms:m.rms,sampleRate:m.sampleRate,outstanding,context:ctx.state}}).then(r=>{if(r?.ok)lastAck=Date.now();}).catch(()=>{});
+      chrome.runtime.sendMessage({to:'background',type:'tick',stats:{rms:m.rms,sampleRate:m.sampleRate,outstanding,dropped,context:ctx.state}}).then(r=>{if(r?.ok)lastAck=Date.now();}).catch(()=>{});
     }};
   track.addEventListener('ended',()=>void fail('大屏音轨已中断，语音已停止。请重新打开大屏后监听。'),{once:true});
   lease=setInterval(()=>{if(Date.now()-lastAck>5000)void fail('无法收到大屏音频采样，语音已停止。请确认播放器有声后再试。');},1000);
