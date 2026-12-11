@@ -105,9 +105,9 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   if(!s)return {type:'none',reason:'no-action',text:s};
   const control=controlCommand(s);if(control)return control;
   if(NEGATIVE.test(s))return {type:'none',reason:'negated',text:s};
-  const trigger=s.lastIndexOf('换到');
-  if(trigger<0)return {type:'none',reason:'no-trigger',text:s};
-  const target=s.slice(trigger+2).replace(/^[\s，,。！？!?、]+/,'');
+  const trigger=[...s.matchAll(/换到|换道|换倒/g)].at(-1);
+  if(!trigger)return {type:'none',reason:'no-trigger',text:s};
+  const target=s.slice(trigger.index+2).replace(/^[\s，,。！？!?、]+/,'');
   if(!target)return {type:'none',reason:'no-trigger',text:s};
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
@@ -252,6 +252,25 @@ export function matchProductText(raw,products,{partial=false}={}){
     if(best)hits.push(best);
   }
   hits.sort((a,b)=>b.score-a.score);
+  if(!hits.length&&[...text].length<=8){
+    // With only 100-200 products, an ASR token that missed the strict threshold
+    // can still be corrected to the single nearest alias. Require both a usable
+    // score and a margin over the runner-up so ordinary chatter cannot win.
+    let best=null,runner=null;
+    for(const p of products||[]){
+      if(!p?.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;
+      for(const label of new Set(productLabels(p).map(normalize).filter(item=>item.length>=2))){
+        const result=bestLabelMatch(text,label),score=Math.max(result.score,pinyinSimilarity(text,label));
+        if(!best||score>best.score){runner=best;best={product:p,score,mode:'nearest',label,matched:result.matched||label};}
+        else if(!runner||score>runner.score)runner={product:p,score};
+      }
+    }
+    if(best&&best.score>=0.52&&(!runner||best.score-runner.score>=0.04)){
+      const{id,seq,name}=best.product;
+      if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:best.score,mode:'nearest'};
+    }
+    return {type:'none',reason:mentioned?'statement':'no-match',text};
+  }
   if(!hits.length)return {type:'none',reason:mentioned?'statement':'no-match',text};
   if(hits.length>1&&hits[0].score-hits[1].score<.08)return {type:'none',reason:'ambiguous',text,candidates:hits.slice(0,3)};
   const hit=hits[0],{id,seq,name}=hit.product;
