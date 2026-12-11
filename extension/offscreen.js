@@ -14,13 +14,32 @@ async function fail(message){await stop();void report('audio-error',{message});}
 async function prepare(){spawn();if(!worker)return;try{await ensureModelInPage();if(worker)worker.postMessage({type:'prepare'});}catch(error){void report('model-state',{state:{state:'切换备用源',percent:0,message:String(error?.message||error).slice(0,100)}});if(worker)worker.postMessage({type:'prepare'});}}
 const MODEL_MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01/resolve/main/';
 const MODEL_HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
+const MODEL_CACHE='qf-model-files-v1',MODEL_CACHE_URL='https://qf.local/';
 const MODEL_FILES={'model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
 const MODEL_TOTAL=Object.values(MODEL_FILES).reduce((sum,file)=>sum+file.size,0);
 let lastPageModelPost=0;
 async function modelDigest(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');}
 function modelDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-local-model-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
-async function modelCached(){const db=await modelDb();try{return await new Promise((resolve,reject)=>{const r=db.transaction('files').objectStore('files').get(MODEL_HASH);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}}
-async function modelStore(data){const db=await modelDb();try{await new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(data,MODEL_HASH);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}finally{db.close();}}
+async function modelCached(){
+  try{
+    const cache=await caches.open(MODEL_CACHE),data={};
+    for(const name of Object.keys(MODEL_FILES)){
+      const response=await cache.match(MODEL_CACHE_URL+name);
+      if(!response)return null;
+      data[name]=new Uint8Array(await response.arrayBuffer());
+    }
+    return data;
+  }catch{}
+  const db=await modelDb();try{return await new Promise((resolve,reject)=>{const r=db.transaction('files').objectStore('files').get(MODEL_HASH);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}
+}
+async function modelStore(data){
+  try{
+    const cache=await caches.open(MODEL_CACHE);
+    for(const name of Object.keys(MODEL_FILES))await cache.put(MODEL_CACHE_URL+name,new Response(data[name],{headers:{'Content-Type':'application/octet-stream'}}));
+    return;
+  }catch{}
+  const db=await modelDb();try{await new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(data,MODEL_HASH);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}finally{db.close();}
+}
 async function modelVerify(data){if(!data)return false;for(const[name,entry]of Object.entries(MODEL_FILES)){const value=data[name];if(!value||value.byteLength!==entry.size||await modelDigest(value)!==entry.hash)return false;}return true;}
 function modelProgress(received,startedAt,state='下载中'){
   const percent=Math.min(99,Math.round(received/MODEL_TOTAL*100)),elapsed=Math.max(1,Date.now()-startedAt),speed=received*1000/elapsed,remaining=Math.max(0,MODEL_TOTAL-received);

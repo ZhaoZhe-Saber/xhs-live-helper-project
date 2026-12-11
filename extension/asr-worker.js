@@ -11,7 +11,18 @@ let engine=null,stream=null,wasm=null,prepared=null,working=false,voice=false,qu
 const post=(type,data={})=>self.postMessage({type,...data});
 const digest=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-local-model-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
-async function cached(){const d=await db();try{return await new Promise((resolve,reject)=>{const r=d.transaction('files').objectStore('files').get(HASH);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{d.close();}}
+async function cached(){
+  try{
+    const cache=await caches.open('qf-model-files-v1'),data={};
+    for(const name of Object.keys(FILES)){
+      const response=await cache.match('https://qf.local/'+name);
+      if(!response)return null;
+      data[name]=new Uint8Array(await response.arrayBuffer());
+    }
+    return data;
+  }catch{}
+  const d=await db();try{return await new Promise((resolve,reject)=>{const r=d.transaction('files').objectStore('files').get(HASH);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{d.close();}
+}
 async function store(data){const d=await db();try{await new Promise((resolve,reject)=>{const t=d.transaction('files','readwrite');t.objectStore('files').put(data,HASH);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}finally{d.close();}}
 async function verify(data){if(!data)return false;for(const[name,entry]of Object.entries(FILES)){const value=data[name];if(!value||value.byteLength!==entry.size||await digest(value)!==entry.hash)return false;}return true;}
 let lastModelPost=0;

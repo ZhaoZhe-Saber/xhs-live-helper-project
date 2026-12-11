@@ -429,7 +429,7 @@ async function audioStart(consent,providedStreamId){
 }
 function diagnosticText(payload){
   const lines=[
-    `千帆轻中控诊断 v${payload.version}`,
+    `千帆助手诊断 v${payload.version}`,
     `时间: ${payload.at}`,
     `模式: ${payload.enabled?'自动操作':'试运行'} / 监听: ${payload.listening?'是':'否'} / 页面锁: ${payload.pageLock||'无'}`,
     `中控标签: ${payload.controlTab??'无'} / 大屏标签: ${payload.screenTab??'无'}`,

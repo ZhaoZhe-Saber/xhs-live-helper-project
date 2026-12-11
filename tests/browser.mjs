@@ -295,7 +295,7 @@ try{
  await test('diagnostic export includes recognition, command, ledger and recent logs',async()=>{
    const r=await message('diagnostic');assert.equal(r.ok,true,r.message);
    const text=r.data.text;
-   assert.match(text,/千帆轻中控诊断/);assert.match(text,/最近识别/);assert.match(text,/最近命令/);assert.match(text,/台账/);assert.match(text,/操作日志/);
+   assert.match(text,/千帆助手诊断/);assert.match(text,/最近识别/);assert.match(text,/最近命令/);assert.match(text,/台账/);assert.match(text,/操作日志/);
    assert.ok(Array.isArray(r.data.payload.logs));assert.ok(r.data.payload.logs.length>0);
    assert.equal(await popup.locator('#copy-diagnostics').count(),1);
  });
