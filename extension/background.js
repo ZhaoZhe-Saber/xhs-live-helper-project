@@ -3,7 +3,14 @@ import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null;
+async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
+async function takeCapture(tabId){
+  let value=pendingCapture;
+  if(!value){try{value=(await chrome.storage.session.get('pendingCapture')).pendingCapture||null;}catch{}}
+  pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}
+  return value&&value.tabId===tabId&&Date.now()-value.at<120000?value.streamId:null;
+}
 function defaultRuntime(modelPrepared){
   return {enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],pageLock:null,status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:modelPrepared?'已下载':'待检查'}};
 }
@@ -121,7 +128,7 @@ async function stopAudio(){
   void saveRuntime();
 }
 async function shutdown(reason='所有自动操作已停止。'){
-  epoch++;q.stop();stopCardLoop();voiceSnapshot=null;if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
+  epoch++;q.stop();stopCardLoop();voiceSnapshot=null;pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await stopAudio();
   for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');await log(reason,'warn');void saveRuntime();
@@ -358,7 +365,7 @@ async function setCardPaused(paused){
   await log(paused?'已暂停重复弹卡。':'已恢复重复弹卡。');
   void saveRuntime();
 }
-async function audioStart(consent){
+async function audioStart(consent,providedStreamId){
   const runtime=state.runtime;
   const generation=audioGeneration;
   if(runtime.listening)return;
@@ -382,11 +389,11 @@ async function audioStart(consent){
       await stopAudio();
       return;
     }
-    let streamId;
+    let streamId=providedStreamId||await takeCapture(tab.id);
     try {
-      streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
+      if(!streamId)streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
     }catch{
-      throw Error('Chrome 未授权捕获大屏。请切回大屏，从 Chrome 工具栏重新打开插件再试。');
+      throw Error('Chrome 未授权捕获大屏。请在大屏标签页点击扩展图标重新打开侧边栏，再点「开始监听」。');
     }
     if(!current())return;
     const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId});
@@ -448,7 +455,7 @@ async function dispatch(m){await init();switch(m.type){
   case 'watch-live':{
     if(!m.consent)throw Error('请确认佩戴耳机，并检查电脑播放声不会进入推流。');
     await verify(m.sessionConsent);
-    await audioStart(m.consent);
+    await audioStart(m.consent,m.streamId);
     break;
   }
   case 'enable-live':{
@@ -575,7 +582,7 @@ async function dispatch(m){await init();switch(m.type){
   }
   case 'lottery-check':{if(state.runtime.controlTab==null)throw Error('请先连接千帆中控。');const page=await snap(state.runtime.controlTab,false,true);if(!page)throw Error('中控页面未连接，请回到中控重新连接。');return {at:Date.now(),live:page.live,lottery:page.lottery,clicked:false};}
   case 'test':return parseCommand(m.text,state.runtime.products.map(p=>({...p,mainAlias:m.mainAliases?.[p.id]??p.mainAlias,aliases:m.aliases?.[p.id]||p.aliases})),{preview:true});
-  case 'listen':await audioStart(m.consent);break;
+  case 'listen':await audioStart(m.consent,m.streamId);break;
   case 'model':{
     if(state.runtime.listening||preparingModel)return;
     preparingModel=true;
@@ -690,7 +697,13 @@ chrome.tabs.onRemoved.addListener(id=>{if(id===state?.runtime.controlTab||id===s
 chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());
-// Side panel is the only UI. Newer Chrome opens it directly on action click;
-// the explicit onClicked path is the Chrome 116 fallback.
-chrome.action.onClicked.addListener(tab=>{if(tab?.id!=null)void chrome.sidePanel?.open?.({tabId:tab.id}).catch(()=>{});});
-void chrome.sidePanel?.setPanelBehavior?.({openPanelOnActionClick:true}).catch(()=>{});
+// Side panel is the only UI. Capture authorization is taken while the action
+// click still owns the activeTab gesture; the stream ID is consumed later by
+// the side panel's "开始监听" button.
+chrome.action.onClicked.addListener(tab=>{
+  if(tab?.id==null)return;
+  const capture=/\/iframe\/live_screen\/operation/.test(tab.url||'')?chrome.tabCapture.getMediaStreamId({targetTabId:tab.id}).then(id=>rememberCapture(tab.id,id)).catch(()=>{}):null;
+  void chrome.sidePanel?.open?.({tabId:tab.id}).catch(()=>{});
+  if(capture)void capture;
+});
+void chrome.sidePanel?.setPanelBehavior?.({openPanelOnActionClick:false}).catch(()=>{});

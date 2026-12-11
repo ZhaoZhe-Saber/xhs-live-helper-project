@@ -42,6 +42,7 @@ function renderStatus(){
   $('verify').hidden=session;
   $('listen').textContent=listening?'监听中':'开始监听';
   $('listen').disabled=listening;
+  $('listen').title='首次使用请先在大屏标签页点击扩展图标打开侧边栏，再开始监听；否则 Chrome 不会授予大屏音频捕获。';
 
   const modelState=r.model?.state||'待检查',percent=Number(r.model?.percent);
   const busyModel=['下载中','校验并解压','切换备用源','准备中','校验并启动'].includes(modelState);
