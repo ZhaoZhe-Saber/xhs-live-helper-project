@@ -31,11 +31,18 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function fetchModel(url,options){
   let response;
   for(let attempt=0;attempt<3;attempt++){
-    response=await fetch(url,options);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+    const external=options?.signal,onAbort=()=>controller.abort();
+    external?.addEventListener?.('abort',onAbort,{once:true});
+    try{response=await fetch(url,{...options,signal:controller.signal});}
+    catch(error){if(external?.aborted)throw error;response=null;}
+    finally{clearTimeout(timer);external?.removeEventListener?.('abort',onAbort);}
+    if(!response){await sleep(1200*(attempt+1));continue;}
     if(response.status!==429)return response;
     const retryAfter=Number(response.headers.get('retry-after'));
     await sleep(Number.isFinite(retryAfter)&&retryAfter>0?Math.min(8000,retryAfter*1000):1200*(attempt+1));
   }
+  if(!response)throw Error('镜像请求超时');
   return response;
 }
 async function modelRange(name,start,end,signal,onBytes){
@@ -61,8 +68,9 @@ async function modelSequential(name,entry,signal,onBytes){
 }
 async function ensureModelInPage(){
   const cached=await modelCached();if(await modelVerify(cached))return;
+  void report('model-state',{state:{state:'下载中',percent:0,etaMs:null}});
   const data={};let received=0,startedAt=Date.now();
-  const controller=modelAbort=new AbortController(),timer=setTimeout(()=>controller.abort(),900000);
+  const controller=modelAbort=new AbortController(),timer=setTimeout(()=>controller.abort(),180000);
   const add=bytes=>{received+=bytes;modelProgress(received,startedAt);};
   try{
     let model;

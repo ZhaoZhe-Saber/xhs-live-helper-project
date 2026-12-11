@@ -586,6 +586,8 @@ async function dispatch(m){await init();switch(m.type){
     if(state.runtime.listening||preparingModel)return;
     preparingModel=true;
     state.runtime.model={state:'准备中'};
+    const startedAt=Date.now();
+    setTimeout(()=>{if(preparingModel&&!['已下载','准备失败'].includes(state?.runtime?.model?.state)&&Date.now()-startedAt>=300000){void stopAudio().then(()=>{state.runtime.model={state:'准备失败',message:'模型准备超过 5 分钟，已停止；请点「重试下载」。'};});}},300000);
     try{
       if(!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length)await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['WORKERS'],justification:'User requested local model preparation in a worker'});
       if(!preparingModel){await stopAudio();return;}
@@ -712,10 +714,10 @@ chrome.action.onClicked.addListener(tab=>{
       const screen=tabs.find(item=>/\/iframe\/live_screen\/operation/.test(item.url||''));
       if(screen){target=screen;await chrome.tabs.update(screen.id,{active:true}).catch(()=>{});}
     }
-    await chrome.sidePanel?.open?.({tabId:target.id}).catch(()=>{});
+    if(chrome.sidePanel?.open)await chrome.sidePanel.open({tabId:target.id}).catch(()=>{});
     if(/\/iframe\/live_screen\/operation/.test(target.url||'')){
       try{await rememberCapture(target.id,await chrome.tabCapture.getMediaStreamId({targetTabId:target.id}));}catch{}
     }
   })();
 });
-void chrome.sidePanel?.setPanelBehavior?.({openPanelOnActionClick:false}).catch(()=>{});
+if(chrome.sidePanel?.setPanelBehavior)void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(()=>{});

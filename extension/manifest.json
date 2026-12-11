@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "千帆轻中控",
-  "version": "1.7.3",
+  "version": "1.7.4",
   "minimum_chrome_version": "116",
   "description": "单账号直播中控。默认只试运行；本地语音、可编辑排期、身份门控及一键停止。",
   "permissions": [
@@ -27,7 +27,19 @@
     "type": "module"
   },
   "action": {
-    "default_title": "千帆轻中控"
+    "default_title": "千帆轻中控",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
   },
   "side_panel": {
     "default_path": "sidepanel.html"
