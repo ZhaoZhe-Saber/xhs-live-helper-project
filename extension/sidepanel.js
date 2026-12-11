@@ -22,6 +22,11 @@ function notify(text,error=false){
 }
 function setText(id,text){const node=$(id);if(node)node.textContent=text??'';}
 function setStatusDot(state){$('status-dot').className=state;}
+function etaText(ms){
+  if(!Number.isFinite(ms)||ms<=0)return '';
+  const seconds=Math.ceil(ms/1000);
+  return seconds<60?`剩余约 ${seconds} 秒`:`剩余约 ${Math.ceil(seconds/60)} 分钟`;
+}
 
 function renderStatus(){
   const r=snapshot.runtime;
@@ -29,7 +34,7 @@ function renderStatus(){
   const live=r.control?.live==='live'||r.screen?.live==='live';
   const session=!!r.session,listening=!!r.listening;
   const products=!!r.liveWrites?.products,lottery=!!r.liveWrites?.lottery;
-  setText('status',connected?(r.enabled?'本场运行中':'千帆已连接'):'未连接千帆');
+  setText('status',connected?(r.pageLock==='lottery'?'抽奖处理中':r.enabled?'本场运行中':'千帆已连接'):'未连接千帆');
   setStatusDot(connected?(r.enabled?'live':'ok'):'');
   $('bind').textContent=connected?'重新连接':'连接中控';
   setText('connect-hint',connected?(session?'本场已确认':'请到数据大屏确认本场'):'打开千帆直播中控');
@@ -39,10 +44,11 @@ function renderStatus(){
   $('listen').disabled=listening;
 
   const modelState=r.model?.state||'待检查',percent=Number(r.model?.percent);
-  const busyModel=['下载中','校验并解压','切换备用源','准备中'].includes(modelState);
+  const busyModel=['下载中','校验并解压','切换备用源','准备中','校验并启动'].includes(modelState);
   $('model').disabled=listening||busyModel;
-  $('model').textContent=busyModel?'准备中':'准备语音模型';
-  setText('model-state',modelState+(Number.isFinite(percent)?` · ${percent}%`:'')+(r.model?.message?` · ${r.model.message}`:''));
+  $('model').textContent=busyModel?'准备中':modelState==='准备失败'?'重试下载':'准备语音模型';
+  const eta=busyModel?etaText(Number(r.model?.etaMs)):'';
+  setText('model-state',modelState+(Number.isFinite(percent)?` · ${percent}%`:'')+(eta?` · ${eta}`:'')+(r.model?.message?` · ${r.model.message}`:''));
   $('model-progress').hidden=!busyModel;
   $('model-bar').style.width=`${Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):0}%`;
 
@@ -185,6 +191,14 @@ $('enable-lottery').addEventListener('change',async e=>{
   finally{await refresh();}
 });
 $('pause-card').addEventListener('click',()=>void act('card-pause',{paused:!snapshot?.runtime.cardPaused},'弹卡状态已更新。'));
+$('copy-diagnostics').addEventListener('click',async()=>{
+  try{
+    const data=await call('diagnostic');
+    try{await navigator.clipboard.writeText(data.text);}
+    catch{const area=document.createElement('textarea');area.value=data.text;document.body.append(area);area.select();document.execCommand('copy');area.remove();}
+    notify('诊断日志已复制，可直接发给我。');
+  }catch(error){notify(error.message,true);}
+});
 $('unlisten').addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
 $('stop').addEventListener('click',()=>{
   if(!confirm('确定停止全部自动操作和监听吗？'))return;
@@ -221,5 +235,5 @@ $('save-rules').addEventListener('click',async()=>{
 });
 
 $('version').textContent=`V${chrome.runtime.getManifest().version}`;
-void refresh();setInterval(()=>void refresh(),1500);
+void refresh();setInterval(()=>void refresh(),900);
 globalThis.__SIDEPANEL_READY__=true;

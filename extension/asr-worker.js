@@ -13,24 +13,63 @@ function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-l
 async function cached(){const d=await db();try{return await new Promise((resolve,reject)=>{const r=d.transaction('files').objectStore('files').get(HASH);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{d.close();}}
 async function store(data){const d=await db();try{await new Promise((resolve,reject)=>{const t=d.transaction('files','readwrite');t.objectStore('files').put(data,HASH);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}finally{d.close();}}
 async function verify(data){if(!data)return false;for(const[name,entry]of Object.entries(FILES)){const value=data[name];if(!value||value.byteLength!==entry.size||await digest(value)!==entry.hash)return false;}return true;}
+let lastModelPost=0;
+function modelProgress(received,startedAt,state='下载中'){
+  const percent=Math.min(99,Math.round(received/TOTAL_BYTES*100));
+  const elapsed=Math.max(1,Date.now()-startedAt);
+  const speed=received*1000/elapsed;
+  const remaining=Math.max(0,TOTAL_BYTES-received);
+  const etaMs=remaining===0?0:speed>0?Math.round(remaining/speed*1000):null;
+  if(Date.now()-lastModelPost<250&&percent<99)return;
+  lastModelPost=Date.now();
+  post('model',{state,percent,etaMs,speedBps:Math.round(speed)});
+}
+async function readRange(name,start,end,signal,onBytes){
+  const length=end-start+1;
+  const response=await fetch(MIRROR+name,{headers:{Range:`bytes=${start}-${end}`},credentials:'omit',cache:'no-store',signal});
+  if(response.status!==206)throw Error(`镜像不支持分片（${name}）：HTTP ${response.status}`);
+  if(!response.body)throw Error(`镜像无响应体（${name}）`);
+  const reader=response.body.getReader(),parts=[];let size=0;
+  for(;;){const{value,done}=await reader.read();if(done)break;size+=value.length;if(size>length)throw Error(`镜像分片大小不符（${name}）`);parts.push(value);onBytes(value.length);}
+  if(size!==length)throw Error(`镜像分片不完整（${name}）`);
+  const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}
+  return bytes;
+}
+async function downloadParts(name,entry,signal,onBytes){
+  const count=4,size=Math.ceil(entry.size/count),parts=[];
+  for(let i=0;i<count;i++){const start=i*size,end=Math.min(entry.size-1,start+size-1);if(start<=end)parts.push([start,end]);}
+  const buffers=await Promise.all(parts.map(([start,end])=>readRange(name,start,end,signal,onBytes)));
+  const bytes=new Uint8Array(entry.size);let at=0;for(const part of buffers){bytes.set(part,at);at+=part.length;}
+  return bytes;
+}
+async function downloadSequential(name,entry,signal,onBytes){
+  const response=await fetch(MIRROR+name,{credentials:'omit',cache:'no-store',signal});
+  if(!response.ok)throw Error(`镜像下载失败（${name}）：HTTP ${response.status}`);
+  if(!response.body)throw Error(`镜像无响应体（${name}）`);
+  const reader=response.body.getReader(),parts=[];let size=0;
+  for(;;){const{value,done}=await reader.read();if(done)break;size+=value.length;if(size>entry.size)throw Error(`镜像文件大小不符（${name}）`);parts.push(value);onBytes(value.length);}
+  if(size!==entry.size)throw Error(`镜像文件大小不符（${name}）`);
+  const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}
+  return bytes;
+}
 async function downloadMirror(){
-  const data={};let received=0,lastPercent=-1;
+  const data={};let received=0,startedAt=Date.now();
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),900000);
+  const add=bytes=>{received+=bytes;modelProgress(received,startedAt);};
   try{
-    for(const[name,entry]of Object.entries(FILES)){
-      post('model',{state:'下载中',percent:Math.round(received/TOTAL_BYTES*100)});
-      let response;
-      try{response=await fetch(MIRROR+name,{credentials:'omit',cache:'no-store',signal:controller.signal});}
-      catch(error){throw Error(`镜像连接失败（${name}）：${error.message||error}`);}
-      if(!response.ok)throw Error(`镜像下载失败（${name}）：HTTP ${response.status}`);
-      if(!response.body)throw Error(`镜像无响应体（${name}）`);
-      const reader=response.body.getReader(),chunks=[];let size=0;
-      for(;;){const{value,done}=await reader.read();if(done)break;size+=value.length;if(size>entry.size)throw Error(`镜像文件大小不符（${name}）`);chunks.push(value);received+=value.length;const percent=Math.min(99,Math.round(received/TOTAL_BYTES*100));if(percent!==lastPercent){lastPercent=percent;post('model',{state:'下载中',percent});}}
-      const bytes=new Uint8Array(size);let at=0;for(const part of chunks){bytes.set(part,at);at+=part.length;}
-      if(size!==entry.size)throw Error(`镜像文件大小不符（${name}）`);
-      if(await digest(bytes)!==entry.hash)throw Error(`镜像文件校验失败（${name}）`);
-      data[name]=bytes;
+    let model;
+    try{model=await downloadParts('model.int8.onnx',FILES['model.int8.onnx'],controller.signal,add);}
+    catch(rangeError){
+      received=0;startedAt=Date.now();post('model',{state:'切换备用源',percent:0,etaMs:null});
+      model=await downloadSequential('model.int8.onnx',FILES['model.int8.onnx'],controller.signal,add);
     }
+    if(model.byteLength!==FILES['model.int8.onnx'].size)throw Error('镜像文件大小不符（model.int8.onnx）');
+    if(await digest(model)!==FILES['model.int8.onnx'].hash)throw Error('镜像文件校验失败（model.int8.onnx）');
+    data['model.int8.onnx']=model;
+    const tokens=await downloadSequential('tokens.txt',FILES['tokens.txt'],controller.signal,add);
+    if(tokens.byteLength!==FILES['tokens.txt'].size)throw Error('镜像文件大小不符（tokens.txt）');
+    if(await digest(tokens)!==FILES['tokens.txt'].hash)throw Error('镜像文件校验失败（tokens.txt）');
+    data['tokens.txt']=tokens;
     await store(data);return data;
   }finally{clearTimeout(timer);}
 }

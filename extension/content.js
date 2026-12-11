@@ -89,6 +89,49 @@
   function disabled(e){for(let p=e;p&&p!==document.body;p=p.parentElement){if(p.disabled||p.getAttribute('aria-disabled')==='true'||/(?:^|\s)(?:is-)?disabled(?:-btn)?(?:\s|$)/.test(p.className||'')||getComputedStyle(p).pointerEvents==='none')return true;}return false;}
   function hit(e){if(!visible(e)||disabled(e))return false;const doc=e.ownerDocument;if(doc!==document){const frame=doc.defaultView?.frameElement;return frame?hit(frame):false;}const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>innerWidth||y>innerHeight)return false;const top=document.elementFromPoint(x,y);return top===e||e.contains(top);}
   async function bringIntoView(e){try{e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(80);return hit(e);}
+  function blockingOverlay(){
+    if(findLotteryPanel())return '抽奖窗口';
+    for(const doc of docs()){
+      const nodes=[...doc.querySelectorAll('[role="dialog"],[class*="modal"],[class*="mask"],[class*="overlay"],[class*="backdrop"]')].filter(visible);
+      for(const node of nodes){
+        const r=node.getBoundingClientRect(),w=doc.documentElement.clientWidth||innerWidth,h=doc.documentElement.clientHeight||innerHeight;
+        if(r.width>=w*.55&&r.height>=h*.4)return '页面弹窗';
+      }
+    }
+    return '';
+  }
+  async function dismissBlockingLayer(top){
+    if(!top)return;
+    const doc=top.ownerDocument;
+    try{doc.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));}catch{}
+    await sleep(180);
+    if(!top.isConnected)return;
+    const cls=String(top.className||'');
+    const maskish=/mask|overlay|backdrop/i.test(cls);
+    if(maskish&&!top.matches('button,a,input,textarea,select,[role="button"]')){try{top.click();}catch{}await sleep(180);}
+    if(!top.isConnected)return;
+    // Only use a truly blank document corner; never click a product row or CTA.
+    const blank=doc.elementFromPoint(2,2);
+    if(blank&&(blank===doc.body||blank===doc.documentElement)){try{blank.click();}catch{}await sleep(120);}
+  }
+  async function prepareLotteryButton(button){
+    const found=findLotteryPanel();
+    if(!found||found.button!==button)return {ok:false,reason:'抽奖窗口或按钮已变化，本次未提交。'};
+    try{button.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}
+    await sleep(120);
+    for(let attempt=0;attempt<3;attempt++){
+      const current=findLotteryPanel();
+      if(!current||current.button!==button||!button.isConnected)return {ok:false,reason:'抽奖窗口或按钮已变化，本次未提交。'};
+      if(disabled(button)){
+        const required=[...current.panel.querySelectorAll('input[type="checkbox"]:not(:checked),input[type="radio"]:not(:checked)')].filter(e=>visible(e)&&(e.required||e.getAttribute('aria-required')==='true'));
+        return {ok:false,reason:required.length?'抽奖面板有未勾选的必填项，已暂停；不会替你勾选，请人工确认。':'「确定发起」按钮处于禁用状态，未绕过；请检查千帆配置和必填项。'};
+      }
+      if(hit(button))return {ok:true};
+      const doc=button.ownerDocument,r=button.getBoundingClientRect();
+      await dismissBlockingLayer(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }
+    return {ok:false,reason:'「确定发起」被遮罩层挡住，已尝试按 Esc/关闭遮罩，仍不可点击。'};
+  }
   const LOTTERY_TITLES=new Set(['直播抽奖','发起抽奖']);
   const LOTTERY_FINAL='确定发起';
   const LOTTERY_LABELS=['参与条件设置','奖品类型','抽奖口令','奖品名称','奖品个数','抽奖时间','过滤设置'];
@@ -126,11 +169,11 @@
     }
     const {panel,button}=found,txt=clean(panel),blocking=/抽奖进行中|等待开奖|尚未开奖|上一场抽奖.*未/.test(txt);
     const configPresent=LOTTERY_LABELS.every(label=>txt.includes(label));
+    const buttonDisabled=disabled(button);
     const reason=blocking?'上一场抽奖尚未结束，本次已跳过。':
       !configPresent?'无法确认千帆抽奖配置仍完整，已跳过；请先在千帆检查。':
-      disabled(button)?'「确定发起」按钮不可用，已跳过；请检查千帆配置。':
-      !hit(button)?'「确定发起」按钮未在可点击位置，已跳过；请检查抽奖窗口。':'';
-    return {ready:!reason,blocking,configPresent,buttonLabel:clean(button),location:found.where,reason};
+      buttonDisabled?'「确定发起」按钮不可用；请检查必填项/抽奖配置。':'';
+    return {ready:!reason,blocking,configPresent,buttonDisabled,covered:!hit(button),buttonLabel:clean(button),location:found.where,reason};
   }
   function lotteryFields(panel){
     // Compare the configured form without ever returning field values.
@@ -178,8 +221,8 @@
     const closeSelector='[aria-label*="关闭"],[title*="关闭"],[class*="close"],[class*="Close"]';
     const closeRe=/关闭|取消|×|✕|╳|✖/;
     const candidates=[...panel.querySelectorAll(`button,[role="button"],a,${closeSelector}`)].filter(e=>visible(e)&&(closeRe.test(label(e))||e.matches(closeSelector)));
-    const target=candidates.find(e=>hit(e));
-    if(target){target.click();await sleep(300);}
+    const target=candidates.find(e=>visible(e));
+    if(target){try{target.click();}catch{}await sleep(300);}
     if(!findLotteryPanel())return true;
     try{doc.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));}catch{}
     await sleep(300);
@@ -228,18 +271,32 @@
         const deadline=()=>!m.deadline||Date.now()<m.deadline;
         const pending=docs().some(doc=>[...doc.querySelectorAll('span,div,p')].some(e=>!e.childElementCount&&/^(抽奖进行中|等待开奖|尚未开奖)$/.test(label(e))&&visible(e)));
         if(pending)return {ok:false,skipped:true,message:'上一场抽奖尚未结束，本次已跳过。'};
-        const hadPanel=!!findLotteryPanel();
+        const hadPanel=!!findLotteryPanel();let openedByUs=false;
         if(m.allowWrite&&armed.lotteryAccepted&&m.openIfClosed&&deadline()&&!hadPanel&&!finalVisible()){
           const opened=await openLotteryPanel();
           if(opened.error)return {ok:false,skipped:true,message:opened.error};
+          openedByUs=opened.opened;
         }
-        const l=lotterySnapshot();if(!l.ready)return {ok:false,skipped:true,message:l.reason};
-        if(!m.allowWrite)return {ok:true,dry:true,message:'试运行：找到「确定发起」按钮及配置标签；没有点击。'};
+        const l=lotterySnapshot();
+        if(!l.ready){
+          if(openedByUs)await closeLotteryPanel();
+          return {ok:false,skipped:true,message:l.reason};
+        }
+        if(!m.allowWrite){
+          if(openedByUs)await closeLotteryPanel();
+          return {ok:true,dry:true,message:'试运行：找到「确定发起」按钮及配置标签；没有点击。'};
+        }
         if(!armed.lotteryAccepted)throw Error('抽奖尚未验收，禁止真实提交。');
         const panel=findLotteryPanel();
         const fields=panel&&lotteryFields(panel.panel);
-        if(m.config&&(!fields||await hash(fields)!==m.config||lotteryFields(panel.panel)!==fields))return {ok:false,skipped:true,message:'千帆抽奖设置与启用时不同，本次未提交。请检查后重新启用。'};
-        if(!deadline()||!panel||!await bringIntoView(panel.button)||!valid()||findLotteryPanel()?.button!==panel.button||!lotterySnapshot().ready)return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};
+        if(m.config&&(!fields||await hash(fields)!==m.config||lotteryFields(panel.panel)!==fields)){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'千帆抽奖设置与启用时不同，本次未提交。请检查后重新启用。'};}
+        if(!deadline()||!panel||!valid()){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};}
+        const prepared=await prepareLotteryButton(panel.button);
+        if(!prepared.ok){
+          if(openedByUs)await closeLotteryPanel();
+          return {ok:false,skipped:true,message:prepared.reason};
+        }
+        if(!deadline()||!valid()||findLotteryPanel()?.button!==panel.button||!lotterySnapshot().ready){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};}
         const button=panel.button;
         const before=lotteryFeedbackBefore();
         const clickedAt=Date.now();
@@ -252,8 +309,11 @@
             return {ok:true,clickedAt,closed,where:panel.where,message:closed?`抽奖页面确认发起成功，已自动关闭窗口（${where}）。`:`抽奖页面确认发起成功（${where}）。`};
           }
           if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。'};
+          if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,message:'提交后抽奖窗口已关闭，按已发起处理，不重试。'};
         }return {ok:false,uncertain:true,message:'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
       }
+      const blocked=blockingOverlay();
+      if(blocked)return m.kind==='card'?{ok:true,waiting:true,reason:'overlay',message:`${blocked}打开中，暂缓弹卡。`}:{ok:false,skipped:true,message:`${blocked}打开中，本次商品操作已暂缓，不会误点。`};
       const matches=rows().map(row=>({row,p:rowData(row)})).filter(({p})=>p.seq&&(p.id===m.product.id||p.seq===m.product.seq));
       const matched=matches.length===1?matches[0]:null;
       if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:'目标商品已变化或编号不唯一，本次未点击。请核对中控后再说一次。'};
@@ -369,4 +429,18 @@
     })().then(reply,e=>reply({ok:false,message:e.message}));return true;
   });
   globalThis.__QF_HELPER__={boot};
+  let productObserver=null,productTimer=null;
+  function hasGoodsCard(node){
+    try{return node?.nodeType===1&&(node.matches?.('.goods-card')||Boolean(node.querySelector?.('.goods-card')));}catch{return false;}
+  }
+  function startProductObserver(){
+    if(productObserver)return;
+    productObserver=new MutationObserver(records=>{
+      if(!records.some(record=>[...record.addedNodes,...record.removedNodes].some(hasGoodsCard)))return;
+      clearTimeout(productTimer);
+      productTimer=setTimeout(()=>{if(runtimeAlive())chrome.runtime.sendMessage({to:'background',type:'products-changed',boot}).catch(()=>{});},350);
+    });
+    productObserver.observe(document.body||document.documentElement,{childList:true,subtree:true});
+  }
+  startProductObserver();
 })();

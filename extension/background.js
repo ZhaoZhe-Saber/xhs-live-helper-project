@@ -5,7 +5,7 @@ let cardTimer=null,cardMisses=0,lastCardClick=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
 let audioGeneration=0, preparingModel=false, voiceRequest=0;
 function defaultRuntime(modelPrepared){
-  return {enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:modelPrepared?'已下载':'待检查'}};
+  return {enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],pageLock:null,status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:modelPrepared?'已下载':'待检查'}};
 }
 async function saveRuntime(){
   if(!state)return;
@@ -205,7 +205,7 @@ function stopCardLoop(){
 function startCardLoop(){
   if(cardTimer)return;
   cardTimer=setInterval(()=>{
-    if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused){stopCardLoop();return;}
+    if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused||state.runtime.pageLock==='lottery'){if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused)stopCardLoop();return;}
     void processQueue();
   },1200);
   void chrome.alarms.create('qf-card',{periodInMinutes:1}).catch(()=>{});
@@ -235,11 +235,14 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   }
   if(cancelled())return{ok:false};
   if(task.kind==='lottery'){
-    const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
-    entry.status='dispatched';await save();if(cancelled())return{ok:false};
-    const res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+15000,config:liveLottery?permit.lotteryConfig:null});
-    entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
-    if(!res||res.uncertain)await shutdown('抽奖结果不明，所有任务已停止。请人工检查，程序不重试。');return res;
+    r.pageLock='lottery';
+    try{
+      const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
+      entry.status='dispatched';await save();if(cancelled())return{ok:false};
+      const res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+15000,config:liveLottery?permit.lotteryConfig:null});
+      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
+      if(!res||res.uncertain)await shutdown('抽奖结果不明，所有任务已停止。请人工检查，程序不重试。');return res;
+    }finally{r.pageLock=null;}
   }
   if(task.kind==='card'&&!liveProduct){q.current=null;r.current=null;stopCardLoop();return {ok:true,waiting:true};}
   if(cancelled())return{ok:false};const res=await message(r.controlTab,{type:'execute',kind:task.kind,product:task.product,token,boot:s.controlBoot,allowWrite:allowProduct&&audioVersion===audioGeneration&&(liveProduct?r.liveWrites?.productKey===permit.productKey:Date.now()<trial.until),deadline:liveProduct?undefined:trial?.until});
@@ -332,8 +335,12 @@ async function voice(text,recognizedAt,partial=false){
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
   r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
   if(cmd.type==='none')return;
-  if(!deduper.accept(cmd))return;
   if(cmd.type==='pause'||cmd.type==='resume'){await setCardPaused(cmd.type==='pause');return;}
+  if(r.pageLock==='lottery'||q.activeKind==='lottery'||q.pendingLottery){
+    r.lastCommand.hint='抽奖窗口处理中，语音商品操作已暂缓；请等抽奖结束后再说一次。';
+    return;
+  }
+  if(!deduper.accept(cmd))return;
   if((q.current?.id===cmd.product.id&&q.current.seq===cmd.product.seq)||(q.pendingSwitch?.id===cmd.product.id&&q.pendingSwitch.seq===cmd.product.seq)){
     r.lastCommand.hint=`${cmd.product.seq}号已在处理中，未重复切换。`;
     return;
@@ -397,6 +404,27 @@ async function audioStart(consent){
     const detail=e.message?.startsWith('Could not establish connection')?'声音模块连接失败，请在扩展管理页重新加载插件。':e.message;
     throw Error(`监听未启动。${detail||'请检查大屏声音后再试。'}`);
   }
+}
+function diagnosticText(payload){
+  const lines=[
+    `千帆轻中控诊断 v${payload.version}`,
+    `时间: ${payload.at}`,
+    `模式: ${payload.enabled?'自动操作':'试运行'} / 监听: ${payload.listening?'是':'否'} / 页面锁: ${payload.pageLock||'无'}`,
+    `中控标签: ${payload.controlTab??'无'} / 大屏标签: ${payload.screenTab??'无'}`,
+    `账号指纹: ${payload.binding?.account||'未绑定'}`,
+    `场次: ${payload.session?.room||'未确认'} / 开播: ${payload.session?.startLabel||'无'}`,
+    `模型: ${JSON.stringify(payload.model)}`,
+    `音频: ${payload.audioPhase||'未启动'} ${JSON.stringify(payload.audioStats||null)}`,
+    `商品(${payload.products.length}): ${payload.products.map(p=>`${p.seq}:${p.name} => ${p.mainAlias||'未设置'}${p.aliasNeedsReview?'(待确认)':''}`).join(' | ')||'无'}`,
+    `最近识别: ${JSON.stringify(payload.recognition)}`,
+    `最近命令: ${JSON.stringify(payload.lastCommand)}`,
+    `最近商品点击: ${JSON.stringify(payload.lastProductClick)}`,
+    `语音诊断(最近${payload.voiceDiagnostics.length}): ${JSON.stringify(payload.voiceDiagnostics)}`,
+    `台账(最近${payload.ledger.length}): ${JSON.stringify(payload.ledger)}`,
+    `操作日志(最近${payload.logs.length}):`,
+    ...payload.logs.map(item=>`  ${new Date(item.at).toISOString()} [${item.level||'info'}] ${item.text}`)
+  ];
+  return lines.join('\n');
 }
 async function dispatch(m){await init();switch(m.type){
   case 'state':{
@@ -563,6 +591,19 @@ async function dispatch(m){await init();switch(m.type){
       throw Error(`模型准备未启动：${detail}`);
     }
   }
+  case 'diagnostic':{
+    const r=state.runtime;
+    const ledger=Object.values(state.ledger).slice(0,20).map(({key,...record})=>record);
+    const payload={
+      at:new Date().toISOString(),version:chrome.runtime.getManifest().version,
+      enabled:r.enabled,listening:r.listening,pageLock:r.pageLock,controlTab:r.controlTab,screenTab:r.screenTab,
+      binding:state.binding,session:r.session,model:r.model,audioPhase:r.audioPhase,audioStats:r.audioStats,
+      products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
+      recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
+      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
+    };
+    return {text:diagnosticText(payload),payload};
+  }
   case 'export':{
     const r=state.runtime;
     const ledger=Object.values(state.ledger).map(({key,...record})=>record);
@@ -575,6 +616,21 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
   if(ui&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
+  if(m.type==='products-changed'){
+    const tab=sender.tab?.id;
+    void init().then(async()=>{
+      if(tab==null||tab!==state.runtime.controlTab){reply({ok:false});return;}
+      const signature=items=>(items||[]).map(item=>`${item.seq}:${item.id}`).join('|');
+      const before=signature(state.runtime.products);
+      try{
+        await refreshProducts();
+        const after=signature(state.runtime.products);
+        if(after!==before)await log(`检测到中控商品变化，已自动同步（${state.runtime.products.length} 件）。`);
+        reply({ok:true,count:state.runtime.products.length});
+      }catch{reply({ok:false});}
+    }).catch(()=>reply({ok:false}));
+    return true;
+  }
   if(m.type==='heartbeat'){
     const tab=sender.tab?.id;
     void init().then(()=>{

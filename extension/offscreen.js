@@ -1,4 +1,4 @@
-let worker=null,stream=null,ctx=null,node=null,source=null,lease=null,lastAck=Date.now(),outstanding=0,active=false,cancel=0,lastSound=Date.now();
+let worker=null,stream=null,ctx=null,node=null,source=null,lease=null,lastAck=Date.now(),outstanding=0,active=false,cancel=0,lastSound=Date.now(),modelAbort=null;
 const report=(type,data={})=>chrome.runtime.sendMessage({to:'background',type,...data}).catch(()=>{});
 function spawn(){if(worker)return;worker=new Worker('asr-worker.js');worker.onmessage=({data:m})=>{
   if(m.type==='worker-alive')void report('worker-alive');
@@ -9,9 +9,62 @@ function spawn(){if(worker)return;worker=new Worker('asr-worker.js');worker.onme
   if(m.type==='ack')outstanding=Math.max(0,outstanding-1);
   if(m.type==='error'&&!initializing)void fail(m.message);
 };worker.onerror=()=>{if(!initializing)void fail('本地语音引擎异常，请重新准备模型。');};}
-async function stop(){cancel++;active=false;clearInterval(lease);lease=null;stream?.getTracks().forEach(t=>t.stop());try{source?.disconnect();node?.disconnect();}catch{}if(ctx&&ctx.state!=='closed')try{await ctx.close();}catch{}worker?.terminate();worker=null;stream=null;ctx=null;node=null;source=null;outstanding=0;}
+async function stop(){cancel++;active=false;modelAbort?.abort();modelAbort=null;clearInterval(lease);lease=null;stream?.getTracks().forEach(t=>t.stop());try{source?.disconnect();node?.disconnect();}catch{}if(ctx&&ctx.state!=='closed')try{await ctx.close();}catch{}worker?.terminate();worker=null;stream=null;ctx=null;node=null;source=null;outstanding=0;}
 async function fail(message){await stop();void report('audio-error',{message});}
-async function prepare(){spawn();worker.postMessage({type:'prepare'});}
+async function prepare(){spawn();if(!worker)return;try{await ensureModelInPage();if(worker)worker.postMessage({type:'prepare'});}catch(error){void report('model-state',{state:{state:'切换备用源',percent:0,message:String(error?.message||error).slice(0,100)}});if(worker)worker.postMessage({type:'prepare'});}}
+const MODEL_MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01/resolve/main/';
+const MODEL_HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
+const MODEL_FILES={'model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
+const MODEL_TOTAL=Object.values(MODEL_FILES).reduce((sum,file)=>sum+file.size,0);
+let lastPageModelPost=0;
+async function modelDigest(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');}
+function modelDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-local-model-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+async function modelCached(){const db=await modelDb();try{return await new Promise((resolve,reject)=>{const r=db.transaction('files').objectStore('files').get(MODEL_HASH);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}}
+async function modelStore(data){const db=await modelDb();try{await new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(data,MODEL_HASH);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}finally{db.close();}}
+async function modelVerify(data){if(!data)return false;for(const[name,entry]of Object.entries(MODEL_FILES)){const value=data[name];if(!value||value.byteLength!==entry.size||await modelDigest(value)!==entry.hash)return false;}return true;}
+function modelProgress(received,startedAt,state='下载中'){
+  const percent=Math.min(99,Math.round(received/MODEL_TOTAL*100)),elapsed=Math.max(1,Date.now()-startedAt),speed=received*1000/elapsed,remaining=Math.max(0,MODEL_TOTAL-received);
+  if(Date.now()-lastPageModelPost<250&&percent<99)return;lastPageModelPost=Date.now();
+  void report('model-state',{state:{state,percent,etaMs:remaining===0?0:speed>0?Math.round(remaining/speed*1000):null,speedBps:Math.round(speed)}});
+}
+async function modelRange(name,start,end,signal,onBytes){
+  const length=end-start+1,response=await fetch(MODEL_MIRROR+name,{headers:{Range:`bytes=${start}-${end}`},credentials:'omit',cache:'no-store',signal});
+  if(response.status!==206)throw Error(`加速分片不可用（HTTP ${response.status}）`);
+  if(!response.body)throw Error('加速分片无响应体');
+  const reader=response.body.getReader(),parts=[];let size=0;
+  for(;;){const{value,done}=await reader.read();if(done)break;size+=value.length;if(size>length)throw Error('加速分片过大');parts.push(value);onBytes(value.length);}
+  if(size!==length)throw Error('加速分片不完整');
+  const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}return bytes;
+}
+async function modelParts(name,entry,signal,onBytes){
+  const count=4,size=Math.ceil(entry.size/count),jobs=[];
+  for(let i=0;i<count;i++){const start=i*size,end=Math.min(entry.size-1,start+size-1);if(start<=end)jobs.push([start,end]);}
+  const buffers=await Promise.all(jobs.map(([start,end])=>modelRange(name,start,end,signal,onBytes)));
+  const bytes=new Uint8Array(entry.size);let at=0;for(const part of buffers){bytes.set(part,at);at+=part.length;}return bytes;
+}
+async function modelSequential(name,entry,signal,onBytes){
+  const response=await fetch(MODEL_MIRROR+name,{credentials:'omit',cache:'no-store',signal});if(!response.ok)throw Error(`镜像下载失败（HTTP ${response.status}）`);if(!response.body)throw Error('镜像无响应体');
+  const reader=response.body.getReader(),parts=[];let size=0;
+  for(;;){const{value,done}=await reader.read();if(done)break;size+=value.length;if(size>entry.size)throw Error('镜像文件过大');parts.push(value);onBytes(value.length);}
+  if(size!==entry.size)throw Error('镜像文件大小不符');const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}return bytes;
+}
+async function ensureModelInPage(){
+  const cached=await modelCached();if(await modelVerify(cached))return;
+  const data={};let received=0,startedAt=Date.now();
+  const controller=modelAbort=new AbortController(),timer=setTimeout(()=>controller.abort(),900000);
+  const add=bytes=>{received+=bytes;modelProgress(received,startedAt);};
+  try{
+    let model;
+    try{model=await modelParts('model.int8.onnx',MODEL_FILES['model.int8.onnx'],controller.signal,add);}
+    catch(rangeError){received=0;startedAt=Date.now();void report('model-state',{state:{state:'切换备用源',percent:0,message:'分片不可用，改用单连接'}});model=await modelSequential('model.int8.onnx',MODEL_FILES['model.int8.onnx'],controller.signal,add);}
+    if(model.byteLength!==MODEL_FILES['model.int8.onnx'].size||await modelDigest(model)!==MODEL_FILES['model.int8.onnx'].hash)throw Error('模型文件校验失败');
+    data['model.int8.onnx']=model;
+    const tokens=await modelSequential('tokens.txt',MODEL_FILES['tokens.txt'],controller.signal,add);
+    if(tokens.byteLength!==MODEL_FILES['tokens.txt'].size||await modelDigest(tokens)!==MODEL_FILES['tokens.txt'].hash)throw Error('词表校验失败');
+    data['tokens.txt']=tokens;await modelStore(data);
+    void report('model-state',{state:{state:'校验并启动',percent:100,etaMs:0}});
+  }finally{clearTimeout(timer);if(modelAbort===controller)modelAbort=null;}
+}
 let initializing=false;
 async function initWorker(){
   initializing=true;

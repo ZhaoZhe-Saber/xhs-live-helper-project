@@ -4,7 +4,7 @@ let ctx,popup,bridge,control,screen,cdp,id;const cases=[];const popupErrors=[];l
 async function test(name,fn){console.log('TEST',name);let timer;try{await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('test timeout')),80000);})]);cases.push({name,pass:true});console.log('PASS',name);}catch(e){cases.push({name,pass:false,error:String(e)});console.error('FAIL',name,e);}finally{clearTimeout(timer);}}
 const product=(seq,id)=>`<div class="goods-card"><div class="goods-card__info-row"><input class="d-text" value="${seq}"><section><span class="product-name">复古银链${seq}号项链</span><span>商品ID：${id}</span></section></div><div class="goods-card__action-row"><button onclick="this.textContent='结束讲解';this.nextElementSibling.textContent='弹卡中 (15s)';window.clicks++">讲解</button><div class="goods-card__action-btn" onclick="this.textContent='弹卡中 (15s)';window.clicks++">弹卡</div></div></div>`;
 const css='<style>body{width:1250px}.goods-card{padding:10px;border:1px solid #ccc}.goods-card__info-row,.goods-card__action-row{display:flex;gap:12px}.product-name{display:block;width:500px}input{width:34px}.goods-card__action-btn,button{padding:10px;display:inline-block}#dialog{padding:10px;position:fixed;top:450px;left:300px;background:white}</style>';
-const html=()=>`<!doctype html><meta charset="utf-8">${css}<div class="user-info-wrapper"><span class="store-name">测试店铺</span></div><header><span id="liveText">已开播2分10秒</span><span>开播时间12月1日00:00:00</span></header>${product(19,'abcdef000019')}${product(35,'abcdef000035')}<aside id="dialog" class="qianfan-lottery-drawer"><h2>直播抽奖</h2><p>参与条件设置　奖品类型　抽奖口令　奖品名称　奖品个数　抽奖时间　过滤设置</p><input id="prize" value="用户已配置奖品"><button id="lottery" onclick="window.lotteryClicks++;const el=document.createElement('div');el.setAttribute('role','alert');el.textContent='抽奖发起成功';document.body.append(el)">确定发起</button><button id="lottery-close" aria-label="关闭" onclick="document.getElementById('dialog').hidden=true">关闭</button></aside><script>window.clicks=0;window.lotteryClicks=0;</script>`;
+const html=()=>`<!doctype html><meta charset="utf-8">${css}<div class="user-info-wrapper"><span class="store-name">测试店铺</span></div><header><span id="liveText">已开播2分10秒</span><span>开播时间12月1日00:00:00</span></header>${product(19,'abcdef000019')}${product(35,'abcdef000035')}<aside id="dialog" class="qianfan-lottery-drawer" hidden><h2>直播抽奖</h2><p>参与条件设置　奖品类型　抽奖口令　奖品名称　奖品个数　抽奖时间　过滤设置</p><input id="prize" value="用户已配置奖品"><button id="lottery" onclick="window.lotteryClicks++;const el=document.createElement('div');el.setAttribute('role','alert');el.textContent='抽奖发起成功';document.body.append(el)">确定发起</button><button id="lottery-close" aria-label="关闭" onclick="document.getElementById('dialog').hidden=true">关闭</button></aside><script>window.clicks=0;window.lotteryClicks=0;</script>`;
 async function message(type,data={}){return bridge.evaluate(m=>chrome.runtime.sendMessage({to:'background',...m}),{type,...data});}
 async function targetId(page){const c=await ctx.newCDPSession(page);const r=await c.send('Target.getTargetInfo');await c.detach();return r.targetInfo.targetId;}
 async function tabId(page){return bridge.evaluate(async url=>(await chrome.tabs.query({})).find(t=>t.url===url||t.url===url.split('#')[0]||t.url?.startsWith(url.split('#')[0]+'#'))?.id,page.url());}
@@ -142,12 +142,14 @@ try{
    }
  });
  await test('unknown previous draw blocks final click even in synthetic authorized branch',async()=>{
+   await control.locator('#dialog').evaluate(e=>e.hidden=false);
    await control.locator('#dialog').evaluate(e=>e.insertAdjacentHTML('beforeend','<div id="pending">抽奖进行中</div>'));
    await arm({lotteryAccepted:true});const r=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});
    assert.equal(r.skipped,true);assert.equal(await control.evaluate(()=>lotteryClicks),0);
    await control.locator('#pending').evaluate(e=>e.remove());
  });
  await test('observed 确定发起 drawer is found without depending on a dialog role or vendor class',async()=>{
+   await control.locator('#dialog').evaluate(e=>e.hidden=false);
    const r=await message('lottery-check');assert.equal(r.ok,true,r.message);
    assert.equal(r.data.lottery.ready,true);assert.equal(r.data.lottery.buttonLabel,'确定发起');assert.equal(r.data.lottery.location,'top');
    assert.equal(r.data.clicked,false);assert.equal(await control.evaluate(()=>lotteryClicks),0);
@@ -183,7 +185,47 @@ try{
    assert.equal(expired.skipped,true);assert.equal(await control.evaluate(()=>lotteryClicks),0);
  });
  await test('local mock only: final lottery single click requires positive new feedback',async()=>{await arm({lotteryAccepted:true});const r=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});assert.equal(r.ok,true,r.message);assert.equal(await control.evaluate(()=>lotteryClicks),1);});
+ await test('disabled lottery button reports required field without clicking',async()=>{
+   await control.locator('#dialog').evaluate(e=>e.hidden=false);
+   await control.locator('#lottery').evaluate(e=>e.disabled=true);
+   try{
+     await arm({lotteryAccepted:true});
+     const before=await control.evaluate(()=>lotteryClicks);
+     const r=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});
+     assert.equal(r.skipped,true);assert.match(r.message,/禁用|必填/);
+     assert.equal(await control.evaluate(()=>lotteryClicks),before);
+   }finally{await control.locator('#lottery').evaluate(e=>e.disabled=false);await control.locator('#dialog').evaluate(e=>e.hidden=true);}
+ });
+ await test('lottery overlay is dismissed and JS click submits without coordinates',async()=>{
+   await control.locator('#dialog').evaluate(e=>e.hidden=false);
+   await control.evaluate(()=>{
+     const mask=document.createElement('div');mask.id='lottery-test-mask';mask.className='mask';
+     mask.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.25)';
+     mask.onclick=()=>mask.remove();
+     document.addEventListener('keydown',e=>{if(e.key==='Escape')mask.remove();},{once:true});
+     document.body.append(mask);
+   });
+   try{
+     await arm({lotteryAccepted:true});
+     const before=await control.evaluate(()=>lotteryClicks);
+     const r=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});
+     assert.equal(r.ok,true,r.message);
+     assert.equal(await control.evaluate(()=>lotteryClicks),before+1);
+     assert.equal(await control.locator('#lottery-test-mask').count(),0);
+   }finally{await control.evaluate(()=>document.querySelector('#lottery-test-mask')?.remove());await control.locator('#dialog').evaluate(e=>e.hidden=true);}
+ });
+ await test('open lottery drawer blocks voice product clicks',async()=>{
+   await control.locator('#dialog').evaluate(e=>e.hidden=false);
+   try{
+     await arm({productsAccepted:true});
+     const before=await control.evaluate(()=>clicks);
+     const r=await content(controlId,'execute',{kind:'switch',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:true});
+     assert.equal(r.skipped,true);assert.match(r.message,/抽奖窗口|弹窗/);
+     assert.equal(await control.evaluate(()=>clicks),before);
+   }finally{await control.locator('#dialog').evaluate(e=>e.hidden=true);}
+ });
  await test('explicitly enabled mock lottery reopens configured drawer and submits once on schedule',async()=>{
+   await control.evaluate(()=>{lotteryClicks=0;drawerOpens=0;});
    const at=Math.floor(Date.now()/60000)*60000+60000,local=new Date(at+8*3600000),time=local.toISOString().slice(11,16),days=[local.getUTCDay()];
    const r=await message('rules',{rules:[{id:'clock-a',days,time,enabled:true},{id:'clock-b',days,time,enabled:true}]});assert.equal(r.ok,true);
    try {
@@ -201,7 +243,7 @@ try{
    console.log('CLOCK wait ms',at-Date.now());await popup.waitForTimeout(Math.max(0,at-Date.now())+2400);
    const state=(await message('state')).data;const tasks=Object.values(state.ledger).filter(x=>x.at===at);assert.equal(tasks.length,1);
    assert.equal(tasks[0].status,'success',tasks[0].message);assert.ok(tasks[0].clickedAt-at>=0&&tasks[0].clickedAt-at<5000);
-   assert.equal(await control.evaluate(()=>lotteryClicks),2);assert.equal(await control.evaluate(()=>drawerOpens),2,'scheduled run should auto-open again');
+   assert.equal(await control.evaluate(()=>lotteryClicks),1);assert.equal(await control.evaluate(()=>drawerOpens),2,'scheduled run should auto-open again');
    assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'scheduled run should close the drawer after success');
    assert.equal(await control.locator('#prize').inputValue(),'用户已配置奖品');
    await writeFile(path.join(root,'clock-real-result.json'),JSON.stringify({scope:'one-minute Chrome run on local fixture, with no audio listener',targetAt:at,observedAt:tasks[0].observedAt,delayMs:tasks[0].clickedAt-at,status:tasks[0].status,duplicates:tasks.length},null,2));
@@ -249,6 +291,27 @@ try{
    const s=(await message('state')).data;
    assert.equal(s.rules[0].time,'21:39');
    assert.equal(s.runtime.products.find(p=>p.id==='abcdef000019').mainAlias,'测试银饰');
+ });
+ await test('diagnostic export includes recognition, command, ledger and recent logs',async()=>{
+   const r=await message('diagnostic');assert.equal(r.ok,true,r.message);
+   const text=r.data.text;
+   assert.match(text,/千帆轻中控诊断/);assert.match(text,/最近识别/);assert.match(text,/最近命令/);assert.match(text,/台账/);assert.match(text,/操作日志/);
+   assert.ok(Array.isArray(r.data.payload.logs));assert.ok(r.data.payload.logs.length>0);
+   assert.equal(await popup.locator('#copy-diagnostics').count(),1);
+ });
+ await test('new product added to control page syncs within one second',async()=>{
+   await control.evaluate(()=>{
+     const card=document.createElement('div');card.className='goods-card';card.id='new-product-card';
+     card.innerHTML='<div class="goods-card__info-row"><input class="d-text" value="77"><section><span class="product-name">RORF·新上商品轻奢气质感</span><span>商品ID：newid77</span></section></div>';
+     document.body.append(card);
+   });
+   try{
+     const started=Date.now();
+     const s=await poll(async()=>{const r=await message('state');return r.data.runtime.products.length===3?r.data:null;},3000);
+     assert.ok(Date.now()-started<1500,`同步耗时 ${Date.now()-started}ms`);
+     assert.ok(s.runtime.products.some(p=>p.seq===77&&p.id==='newid77'));
+   }finally{await control.evaluate(()=>document.querySelector('#new-product-card')?.remove());}
+   await poll(async()=>{const r=await message('state');return r.data.runtime.products.length===2?r.data:null;},3000);
  });
  await test('side panel has no popup, dashboard or legacy detour',async()=>{
    const mini=await ctx.newPage(),miniErrors=[];mini.on('pageerror',e=>miniErrors.push(String(e)));
