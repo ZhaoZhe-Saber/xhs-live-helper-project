@@ -63,6 +63,8 @@ function renderStatus(){
   $('pause-card').hidden=!products;
   $('pause-card').textContent=r.cardPaused?'恢复重复弹卡':'暂停重复弹卡';
   $('unlisten').disabled=!listening&&!r.audioPhase;
+  const rec=r.recognition,last=r.lastCommand;
+  setText('recognition-line',rec?`最近识别：${rec.text||'（静音/无文字）'}`:last?`最近命令：${last.type==='none'?'未匹配':last.hint||last.type}`:'最近识别：等待监听');
 }
 
 function productMatches(product,term,onlyUnset){
@@ -200,6 +202,11 @@ $('copy-diagnostics').addEventListener('click',async()=>{
     notify('诊断日志已复制，可直接发给我。');
   }catch(error){notify(error.message,true);}
 });
+$('float-window').addEventListener('click',async()=>{
+  try{
+    await chrome.windows.create({url:chrome.runtime.getURL('sidepanel.html?float=1'),type:'popup',left:0,top:80,width:420,height:820,focused:true});
+  }catch(error){notify(`左侧小窗打开失败：${error.message||error}`,true);}
+});
 $('unlisten').addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
 $('stop').addEventListener('click',()=>{
   if(!confirm('确定停止全部自动操作和监听吗？'))return;
@@ -236,5 +243,6 @@ $('save-rules').addEventListener('click',async()=>{
 });
 
 $('version').textContent=`V${chrome.runtime.getManifest().version}`;
+if(location.search.includes('float=1'))$('float-window').hidden=true;
 void refresh();setInterval(()=>void refresh(),900);
 globalThis.__SIDEPANEL_READY__=true;

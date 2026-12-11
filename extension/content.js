@@ -114,23 +114,26 @@
     const blank=doc.elementFromPoint(2,2);
     if(blank&&(blank===doc.body||blank===doc.documentElement)){try{blank.click();}catch{}await sleep(120);}
   }
-  async function prepareLotteryButton(button){
+  async function prepareLotteryButton(button,timeout=9000){
+    const until=Date.now()+timeout;let disabledReason='';
     const found=findLotteryPanel();
     if(!found||found.button!==button)return {ok:false,reason:'抽奖窗口或按钮已变化，本次未提交。'};
     try{button.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}
     await sleep(120);
-    for(let attempt=0;attempt<3;attempt++){
+    while(Date.now()<until){
       const current=findLotteryPanel();
       if(!current||current.button!==button||!button.isConnected)return {ok:false,reason:'抽奖窗口或按钮已变化，本次未提交。'};
       if(disabled(button)){
         const required=[...current.panel.querySelectorAll('input[type="checkbox"]:not(:checked),input[type="radio"]:not(:checked)')].filter(e=>visible(e)&&(e.required||e.getAttribute('aria-required')==='true'));
-        return {ok:false,reason:required.length?'抽奖面板有未勾选的必填项，已暂停；不会替你勾选，请人工确认。':'「确定发起」按钮处于禁用状态，未绕过；请检查千帆配置和必填项。'};
+        disabledReason=required.length?'抽奖面板有未勾选的必填项，请人工确认后重试。':'「确定发起」按钮仍处于禁用状态，请检查千帆必填项/抽奖配置。';
+        await sleep(250);continue;
       }
       if(hit(button))return {ok:true};
       const doc=button.ownerDocument,r=button.getBoundingClientRect();
       await dismissBlockingLayer(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      await sleep(200);
     }
-    return {ok:false,reason:'「确定发起」被遮罩层挡住，已尝试按 Esc/关闭遮罩，仍不可点击。'};
+    return {ok:false,reason:disabledReason||'「确定发起」按钮在等待时间内仍不可点击，本次未提交。'};
   }
   const LOTTERY_TITLES=new Set(['直播抽奖','发起抽奖']);
   const LOTTERY_FINAL='确定发起';
@@ -278,7 +281,7 @@
           openedByUs=opened.opened;
         }
         const l=lotterySnapshot();
-        if(!l.ready){
+        if(!l.ready&&!l.buttonDisabled){
           if(openedByUs)await closeLotteryPanel();
           return {ok:false,skipped:true,message:l.reason};
         }

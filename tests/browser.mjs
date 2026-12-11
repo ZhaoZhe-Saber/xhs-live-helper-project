@@ -224,7 +224,7 @@ try{
      assert.equal(await control.evaluate(()=>clicks),before);
    }finally{await control.locator('#dialog').evaluate(e=>e.hidden=true);}
  });
- await test('explicitly enabled mock lottery reopens configured drawer and submits once on schedule',async()=>{
+ await test('explicitly enabled mock lottery opens the drawer once on schedule and submits once',async()=>{
    await control.evaluate(()=>{lotteryClicks=0;drawerOpens=0;});
    const at=Math.floor(Date.now()/60000)*60000+60000,local=new Date(at+8*3600000),time=local.toISOString().slice(11,16),days=[local.getUTCDay()];
    const r=await message('rules',{rules:[{id:'clock-a',days,time,enabled:true},{id:'clock-b',days,time,enabled:true}]});assert.equal(r.ok,true);
@@ -238,12 +238,12 @@ try{
    await popup.locator('label.switch').filter({has:popup.locator('#enable-lottery')}).click();
    await popup.waitForFunction(()=>document.querySelector('#enable-lottery').checked);
    assert.equal((await message('state')).data.runtime.listening,false);
-   assert.equal(await control.evaluate(()=>drawerOpens),1,'enable should auto-open the drawer once');
-   assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'enable should close the drawer after reading config');
+   assert.equal(await control.evaluate(()=>drawerOpens),0,'enable should not open the drawer');
+   assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'enable should leave the drawer closed');
    console.log('CLOCK wait ms',at-Date.now());await popup.waitForTimeout(Math.max(0,at-Date.now())+2400);
    const state=(await message('state')).data;const tasks=Object.values(state.ledger).filter(x=>x.at===at);assert.equal(tasks.length,1);
    assert.equal(tasks[0].status,'success',tasks[0].message);assert.ok(tasks[0].clickedAt-at>=0&&tasks[0].clickedAt-at<5000);
-   assert.equal(await control.evaluate(()=>lotteryClicks),1);assert.equal(await control.evaluate(()=>drawerOpens),2,'scheduled run should auto-open again');
+   assert.equal(await control.evaluate(()=>lotteryClicks),1);assert.equal(await control.evaluate(()=>drawerOpens),1,'scheduled run should open the drawer');
    assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'scheduled run should close the drawer after success');
    assert.equal(await control.locator('#prize').inputValue(),'用户已配置奖品');
    await writeFile(path.join(root,'clock-real-result.json'),JSON.stringify({scope:'one-minute Chrome run on local fixture, with no audio listener',targetAt:at,observedAt:tasks[0].observedAt,delayMs:tasks[0].clickedAt-at,status:tasks[0].status,duplicates:tasks.length},null,2));
@@ -312,6 +312,15 @@ try{
      assert.ok(s.runtime.products.some(p=>p.seq===77&&p.id==='newid77'));
    }finally{await control.evaluate(()=>document.querySelector('#new-product-card')?.remove());}
    await poll(async()=>{const r=await message('state');return r.data.runtime.products.length===2?r.data:null;},3000);
+ });
+ await test('left floating window opens as a movable popup',async()=>{
+   await foreground(popup);
+   await popup.locator('#float-window').click();
+   const floating=await poll(async()=>ctx.pages().find(page=>page.url().includes('sidepanel.html?float=1')),3000);
+   assert.ok(floating,'floating window page');
+   await floating.waitForSelector('#bind');
+   assert.equal(await floating.locator('#float-window').isHidden(),true);
+   await floating.close();
  });
  await test('side panel has no popup, dashboard or legacy detour',async()=>{
    const mini=await ctx.newPage(),miniErrors=[];mini.on('pageerror',e=>miniErrors.push(String(e)));

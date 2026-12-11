@@ -157,7 +157,9 @@ function legacySuggestAliases(name){
 }
 export function suggestAliasInfo(name){
   const raw=String(name??'').normalize('NFKC').trim();
-  const match=raw.match(/^rorf\s*[·•.\-]?\s*([\u3400-\u9fff]+)/i);
+  const hasPrefix=/^rorf\b/i.test(raw)||/^rorf\s*[·•.\-]/i.test(raw);
+  const stripped=hasPrefix?raw.replace(/^rorf\s*[·•.\-]?\s*/i,'').replace(/^[【\[（(][^】\]）)]*[】\]）)]\s*/,'').trim():'';
+  const match=hasPrefix?stripped.match(/^([\u3400-\u9fff]+)/):null;
   if(match){
     const run=match[1];
     const stop=ALIAS_MODIFIERS.map(word=>({word,index:run.indexOf(word)})).filter(item=>item.index>=0).sort((a,b)=>a.index-b.index||b.word.length-a.word.length)[0];
