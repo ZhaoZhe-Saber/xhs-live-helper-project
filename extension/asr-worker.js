@@ -2,6 +2,7 @@
 // pinned model data; no remote JavaScript/WASM execution is permitted.
 importScripts('vendor/bzip2.js','vendor/sherpa-onnx-wasm-nodejs.js','vendor/sherpa-onnx-asr.js');
 const ARCHIVE='https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2';
+const ARCHIVE_PROXY='https://gh-proxy.com/'+ARCHIVE;
 const MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01/resolve/main/';
 const HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
 const FILES={'model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
@@ -74,8 +75,16 @@ async function downloadMirror(){
   }finally{clearTimeout(timer);}
 }
 async function downloadArchive(){
+  let lastError=null;
+  for(const source of [ARCHIVE,ARCHIVE_PROXY]){
+    try{return await downloadArchiveFrom(source);}
+    catch(error){lastError=error;post('model',{state:'切换备用源',percent:0,message:'备用归档重试'});}
+  }
+  throw lastError||Error('模型归档下载失败，请检查网络。');
+}
+async function downloadArchiveFrom(source){
   post('model',{state:'下载中',percent:0});const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),900000);
-  try{const response=await fetch(ARCHIVE,{credentials:'omit',cache:'no-store',signal:abort.signal});if(!response.ok)throw Error('模型下载失败，请检查网络后重试。');
+  try{const response=await fetch(source,{credentials:'omit',cache:'no-store',signal:abort.signal});if(!response.ok)throw Error('模型下载失败，请检查网络后重试。');
     const reader=response.body.getReader(),chunks=[];let total=0;
     for(;;){const{value,done}=await reader.read();if(done)break;total+=value.length;if(total>23000000)throw Error('模型下载大小不符，已丢弃。');chunks.push(value);post('model',{state:'下载中',percent:Math.min(99,Math.round(total/21264113*100))});}
     const archive=new Uint8Array(total);let at=0;for(const part of chunks){archive.set(part,at);at+=part.length;}

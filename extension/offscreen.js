@@ -27,8 +27,19 @@ function modelProgress(received,startedAt,state='下载中'){
   if(Date.now()-lastPageModelPost<250&&percent<99)return;lastPageModelPost=Date.now();
   void report('model-state',{state:{state,percent,etaMs:remaining===0?0:speed>0?Math.round(remaining/speed*1000):null,speedBps:Math.round(speed)}});
 }
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function fetchModel(url,options){
+  let response;
+  for(let attempt=0;attempt<3;attempt++){
+    response=await fetch(url,options);
+    if(response.status!==429)return response;
+    const retryAfter=Number(response.headers.get('retry-after'));
+    await sleep(Number.isFinite(retryAfter)&&retryAfter>0?Math.min(8000,retryAfter*1000):1200*(attempt+1));
+  }
+  return response;
+}
 async function modelRange(name,start,end,signal,onBytes){
-  const length=end-start+1,response=await fetch(MODEL_MIRROR+name,{headers:{Range:`bytes=${start}-${end}`},credentials:'omit',cache:'no-store',signal});
+  const length=end-start+1,response=await fetchModel(MODEL_MIRROR+name,{headers:{Range:`bytes=${start}-${end}`},credentials:'omit',cache:'no-store',signal});
   if(response.status!==206)throw Error(`加速分片不可用（HTTP ${response.status}）`);
   if(!response.body)throw Error('加速分片无响应体');
   const reader=response.body.getReader(),parts=[];let size=0;
@@ -37,13 +48,13 @@ async function modelRange(name,start,end,signal,onBytes){
   const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}return bytes;
 }
 async function modelParts(name,entry,signal,onBytes){
-  const count=4,size=Math.ceil(entry.size/count),jobs=[];
+  const count=2,size=Math.ceil(entry.size/count),jobs=[];
   for(let i=0;i<count;i++){const start=i*size,end=Math.min(entry.size-1,start+size-1);if(start<=end)jobs.push([start,end]);}
   const buffers=await Promise.all(jobs.map(([start,end])=>modelRange(name,start,end,signal,onBytes)));
   const bytes=new Uint8Array(entry.size);let at=0;for(const part of buffers){bytes.set(part,at);at+=part.length;}return bytes;
 }
 async function modelSequential(name,entry,signal,onBytes){
-  const response=await fetch(MODEL_MIRROR+name,{credentials:'omit',cache:'no-store',signal});if(!response.ok)throw Error(`镜像下载失败（HTTP ${response.status}）`);if(!response.body)throw Error('镜像无响应体');
+  const response=await fetchModel(MODEL_MIRROR+name,{credentials:'omit',cache:'no-store',signal});if(!response.ok)throw Error(`镜像下载失败（HTTP ${response.status}）`);if(!response.body)throw Error('镜像无响应体');
   const reader=response.body.getReader(),parts=[];let size=0;
   for(;;){const{value,done}=await reader.read();if(done)break;size+=value.length;if(size>entry.size)throw Error('镜像文件过大');parts.push(value);onBytes(value.length);}
   if(size!==entry.size)throw Error('镜像文件大小不符');const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}return bytes;
