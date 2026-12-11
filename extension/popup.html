@@ -7,48 +7,19 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<header><div><h1>千帆轻中控</h1><span id="version" class="muted"></span></div><span id="mode" class="badge">正在连接</span></header>
-<main>
-  <section class="hero">
-    <h2 id="step">正在检查当前页面</h2>
-    <p id="step-hint" class="muted"></p>
-    <div id="connect-actions"><button id="bind">连接千帆中控</button></div>
-    <div id="session-actions" hidden>
-      <label class="check"><input type="checkbox" id="session-consent">这是我的直播间，正在开播</label>
-      <label class="check" id="audio-check"><input type="checkbox" id="audio-consent">戴耳机，电脑播放声不会进入推流</label>
-      <div class="row"><button id="listen">确认并开始监听</button><button id="verify" class="quiet">只确认本场</button></div>
+<main class="popup">
+  <div class="brand">
+    <div class="mark">千</div>
+    <div class="brand-copy">
+      <h1>千帆轻中控</h1>
+      <p class="status"><i id="status-dot"></i><span id="status">正在读取…</span></p>
     </div>
-    <p id="message" role="status"></p>
-  </section>
-  <div class="status-grid" id="status"></div>
-  <p id="voice-result" class="muted"></p>
-  <section class="actions" aria-label="本场自动操作">
-    <div class="feature"><div><h2>语音控制</h2><p id="product-mode" class="muted">说「换到1号」</p></div><button id="enable-products">开启</button></div>
-    <button id="pause-card" class="quiet inline" hidden>暂停重复弹卡</button>
-    <div class="feature"><div><h2>定时抽奖</h2><p id="draw-mode" class="muted">上海时间</p></div><button id="enable-lottery">开启</button></div>
-    <p id="live-result" role="status"></p>
-  </section>
-  <details><summary>商品简称</summary>
-    <p class="muted">默认从 RORF· 后生成。主播可直接说「菱花烬语」或「小雏菊」，不必说编号。</p>
-    <div class="row"><input type="search" id="product-search" placeholder="搜编号、商品名或简称" aria-label="搜索商品"><button id="refresh" class="quiet">刷新商品</button></div>
-    <p id="product-read" class="muted"></p>
-    <div id="products" class="scroll"></div>
-    <div class="row"><button id="suggest" class="quiet">填入建议</button><button id="aliases">保存简称</button></div>
-    <div class="row"><input id="test-text" placeholder="输入编号或简称" aria-label="文字匹配"><button id="test" class="quiet">检查匹配</button></div><p id="command-result" role="status"></p>
-  </details>
-  <details><summary>抽奖时间</summary>
-    <p class="muted">在千帆设置奖品。这里选星期和时间，错过自动跳过。</p>
-    <p id="next"></p><p id="last-draw" class="muted"></p>
-    <button id="lottery-check" class="quiet">检查千帆抽奖窗口</button><p id="lottery-check-result" role="status"></p>
-    <div id="rules"></div><div class="row"><button id="add-rule" class="quiet">新增时间</button><button id="toggle-rules" class="quiet">全部开关</button><button id="save-rules">保存时间</button></div>
-  </details>
-  <details id="voice-setup"><summary>模型下载与操作记录</summary>
-    <p id="model-state" class="muted"></p>
-    <div class="row"><button id="model" class="quiet">准备语音模型</button><button id="unlisten" class="quiet">停止监听</button></div>
-    <div id="logs" class="scroll"></div><button id="export" class="quiet">复制诊断</button><textarea id="report" readonly hidden aria-label="诊断内容"></textarea>
-  </details>
+    <span id="version" class="version"></span>
+  </div>
+  <button id="open-dashboard" class="open" type="button"><span>打开控制台</span><span class="arrow">→</span></button>
+  <button id="stop" class="stop" type="button">急停</button>
+  <p class="hint">真实操作默认关闭 · 本地识别</p>
 </main>
-<footer><button id="stop">停止全部操作</button></footer>
 <script type="module" src="popup.js"></script>
 </body>
 </html>

@@ -80,6 +80,20 @@ async function currentTab(){
   }
   return active;
 }
+async function pickTab(kind){
+  const path=kind==='control'?'/live_center_control':'/iframe/live_screen/operation';
+  const preferred=kind==='control'?state?.runtime.controlTab:state?.runtime.screenTab;
+  if(preferred!=null){
+    const tab=await chrome.tabs.get(preferred).catch(()=>null);
+    if(tab?.url?.startsWith('https://ark.xiaohongshu.com/'))return tab;
+  }
+  const active=(await chrome.tabs.query({active:true,currentWindow:true}))[0];
+  if(active?.url?.startsWith('https://ark.xiaohongshu.com/')){
+    try{if(new URL(active.url).pathname===path)return active;}catch{}
+  }
+  const tabs=await chrome.tabs.query({}).catch(()=>[]);
+  return tabs.find(tab=>{try{return tab.url?.startsWith('https://ark.xiaohongshu.com/')&&new URL(tab.url).pathname===path;}catch{return false;}})||null;
+}
 async function stopAudio(){
   audioGeneration++;
   stopCardLoop();
@@ -114,7 +128,7 @@ async function shutdown(reason='所有自动操作已停止。'){
 }
 async function fresh(full=false,lottery=false){const [control,screen]=await Promise.all([snap(state.runtime.controlTab,full,lottery),snap(state.runtime.screenTab)]);return {control,screen};}
 async function bind(){
-  const tab=await currentTab(),url=new URL(tab?.url||'about:blank');
+  const tab=await pickTab('control'),url=new URL(tab?.url||'about:blank');
   if(url.origin!=='https://ark.xiaohongshu.com'||url.pathname!=='/live_center_control')throw Error('请先打开千帆直播中控，再点连接。');
   const stopping=shutdown('正在连接千帆中控。'),version=epoch;
   await stopping;await attach(tab.id);
@@ -137,7 +151,7 @@ function updateProducts(control){
   return products;
 }
 async function refreshProducts(){const s=await snap(state.runtime.controlTab,true);if(!s)throw Error('中控未连接，请切回中控重新绑定。');return updateProducts(s);}
-async function verify(consent){if(!state.binding)throw Error('请先连接千帆中控。');const tab=await currentTab();const url=new URL(tab?.url||'about:blank');if(url.origin!=='https://ark.xiaohongshu.com'||url.pathname!=='/iframe/live_screen/operation')throw Error('请在有声音的数据大屏确认本场。');const room=url.searchParams.get('roomId');if(!room||!/^[A-Za-z0-9_-]{1,128}$/.test(room))throw Error('大屏缺少房间标识，请从中控重新打开数据大屏。');
+async function verify(consent){if(!state.binding)throw Error('请先连接千帆中控。');const tab=await pickTab('screen');const url=new URL(tab?.url||'about:blank');if(url.origin!=='https://ark.xiaohongshu.com'||url.pathname!=='/iframe/live_screen/operation')throw Error('请在有声音的数据大屏确认本场。');const room=url.searchParams.get('roomId');if(!room||!/^[A-Za-z0-9_-]{1,128}$/.test(room))throw Error('大屏缺少房间标识，请从中控重新打开数据大屏。');
   const version=epoch;
   if(state.runtime.session&&state.runtime.screenTab===tab.id){
     const pair=await fresh();
@@ -342,7 +356,7 @@ async function audioStart(consent){
   if(runtime.listening)return;
   if(!consent)throw Error('请确认戴耳机，且系统播放声音不会进入直播推流。');
   if(preparingModel)throw Error('语音模型正在准备，请等模型显示「已下载」。');
-  const tab=await currentTab();
+  const tab=await pickTab('screen');
   if(tab?.id!==runtime.screenTab)throw Error('请回到刚确认的有声大屏，再点「开始监听」。');
   // Starting audio can also start the already confirmed dry run.
   if(!runtime.enabled)await start();
@@ -556,9 +570,9 @@ async function dispatch(m){await init();switch(m.type){
 }return {ok:true};}
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
-  const popup=sender.url===chrome.runtime.getURL('popup.html'),audio=sender.url===chrome.runtime.getURL('offscreen.html');
-  if(popup&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
-  if(popup&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
+  const popup=sender.url===chrome.runtime.getURL('popup.html'),dashboard=sender.url===chrome.runtime.getURL('dashboard.html'),legacy=sender.url===chrome.runtime.getURL('legacy.html'),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=popup||dashboard||legacy;
+  if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
+  if(ui&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
   if(m.type==='heartbeat'){
     const tab=sender.tab?.id;
     void init().then(()=>{
@@ -590,7 +604,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       reply({ok:true});return;
     }
   }
-  if(!popup)return;
+  if(!ui)return;
   const result=m.type==='state'?dispatch(m):serial(()=>dispatch(m).catch(async e=>{
     await log(e.message||'操作失败，请重试。','warn');
     throw e;

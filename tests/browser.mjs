@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';import{createRequire}from'node:module';import{readFile,writeFile,mkdir}from'node:fs/promises';import{fileURLToPath}from'node:url';import path from'node:path';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.M0_PLAYWRIGHT),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),ext=process.env.QF_PACKAGE_EXTENSION||path.join(root,'extension');
-let ctx,popup,control,screen,cdp,id;const cases=[];let fixture='';
+let ctx,popup,dashboard,control,screen,cdp,id;const cases=[];let fixture='';
 async function test(name,fn){console.log('TEST',name);let timer;try{await Promise.race([fn(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('test timeout')),80000);})]);cases.push({name,pass:true});console.log('PASS',name);}catch(e){cases.push({name,pass:false,error:String(e)});console.error('FAIL',name,e);}finally{clearTimeout(timer);}}
 const product=(seq,id)=>`<div class="goods-card"><div class="goods-card__info-row"><input class="d-text" value="${seq}"><section><span class="product-name">复古银链${seq}号项链</span><span>商品ID：${id}</span></section></div><div class="goods-card__action-row"><button onclick="this.textContent='结束讲解';this.nextElementSibling.textContent='弹卡中 (15s)';window.clicks++">讲解</button><div class="goods-card__action-btn" onclick="this.textContent='弹卡中 (15s)';window.clicks++">弹卡</div></div></div>`;
 const css='<style>body{width:1250px}.goods-card{padding:10px;border:1px solid #ccc}.goods-card__info-row,.goods-card__action-row{display:flex;gap:12px}.product-name{display:block;width:500px}input{width:34px}.goods-card__action-btn,button{padding:10px;display:inline-block}#dialog{padding:10px;position:fixed;top:450px;left:300px;background:white}</style>';
@@ -14,13 +14,43 @@ try{
  await mkdir(path.join(root,'temp'),{recursive:true});ctx=await chromium.launchPersistentContext('',{executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,timeout:15000,ignoreDefaultArgs:['--disable-extensions','--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding'],args:['--enable-unsafe-extension-debugging','--disable-audio-output','--no-first-run']});
  await ctx.route('**/*',r=>r.request().url().startsWith('chrome-extension://')?r.continue():r.fulfill({contentType:'text/html; charset=utf-8',body:new URL(r.request().url()).pathname.startsWith('/iframe/')?'<!doctype html><span>直播中</span>':html()}));
  cdp=await ctx.browser().newBrowserCDPSession();console.log('Chrome ready');id=(await cdp.send('Extensions.loadUnpacked',{path:ext})).id;console.log('Extension loaded',id);
- popup=await ctx.newPage();const uiErrors=[];popup.on('pageerror',e=>uiErrors.push(String(e)));await popup.goto(`chrome-extension://${id}/popup.html`);await popup.waitForSelector('#stop');
+ popup=await ctx.newPage();const uiErrors=[];popup.on('pageerror',e=>uiErrors.push(String(e)));await popup.goto(`chrome-extension://${id}/legacy.html`);await popup.waitForSelector('#stop');
  control=await ctx.newPage();await control.goto('https://ark.xiaohongshu.com/live_center_control');screen=await ctx.newPage();await screen.goto('https://ark.xiaohongshu.com/iframe/live_screen/operation?roomId=TEST_ROOM_ID_001');
  await test('popup loads actual MV3 and defaults to no real clicks',async()=>{const r=await message('state');assert.equal(r.ok,true);assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.acceptance.productClicks,false);assert.equal(r.data.acceptance.lotteryClicks,false);});
  await test('the control page offers connection and reads exact product sequence and ID',async()=>{await foreground(control);await popup.locator('#bind').click();await popup.waitForFunction(()=>document.getElementById('status').textContent.includes('待确认'));const s=(await message('state')).data;assert.ok(s.binding.account);assert.equal(s.runtime.products.length,2);assert.equal(s.runtime.products[0].seq,19);assert.equal(s.runtime.products[0].id,'abcdef000019');});
  await test('aliases save by ID and reject conflicts',async()=>{let r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['链子']}});assert.equal(r.ok,false);r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['耳环']}});assert.equal(r.ok,true);const cmd=(await message('test',{text:'换链子'})).data;assert.equal(cmd.product.id,'abcdef000019');});
  await test('rules validate editable weekday/time and render preview',async()=>{let r=await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});assert.equal(r.ok,true);const s=(await message('state')).data;assert.equal(s.rules.length,1);assert.equal(s.next[0].ruleId,'one');r=await message('rules',{rules:[{id:'bad',days:[9],time:'26:00',enabled:true}]});assert.equal(r.ok,false);});
  await test('session confirmation rejects unconfirmed request and accepts live paired pages',async()=>{await foreground(screen);let r=await message('verify',{consent:false});assert.equal(r.ok,false);r=await message('verify',{consent:true});assert.equal(r.ok,true,r.message);const s=(await message('state')).data;assert.equal(s.runtime.session.room,'TEST_ROOM_ID_001');assert.ok(s.runtime.session.startLabel);});
+ const dashboardErrors=[];
+ await test('wide dashboard loads real status, navigation and product table',async()=>{
+   dashboard=await ctx.newPage();dashboard.on('pageerror',e=>dashboardErrors.push(String(e)));
+   await dashboard.goto(`chrome-extension://${id}/dashboard.html`);
+   await foreground(dashboard);
+   await dashboard.waitForSelector('#product-rows tr',{state:'attached'});
+   assert.equal(await dashboard.locator('.nav-item').count(),5);
+   assert.match(await dashboard.locator('#page-title').textContent(),/运行总览/);
+   await dashboard.waitForFunction(()=>document.querySelector('#session-pill b').textContent.includes('已确认'));
+   await dashboard.locator('[data-tab="products"]').click();
+   await dashboard.waitForSelector('#product-rows tr');
+   await dashboard.waitForFunction(()=>document.querySelector('#page-title').textContent==='商品管理');
+   assert.equal(await dashboard.locator('#product-rows tr').count(),2);
+   await dashboard.locator('#product-search').fill('35');
+   await dashboard.waitForFunction(()=>document.querySelectorAll('#product-rows tr').length===1);
+   assert.match(await dashboard.locator('#product-rows tr').first().textContent(),/35/);
+   await dashboard.locator('#product-search').fill('');
+ });
+ await test('wide dashboard renders at 1920x1080 without UI errors',async()=>{
+   await dashboard.setViewportSize({width:1920,height:1080});
+   await dashboard.locator('[data-tab="products"]').click();
+   await dashboard.mouse.move(1100,40);
+   await dashboard.waitForTimeout(350);
+   assert.deepEqual(dashboardErrors,[]);
+   await dashboard.screenshot({path:path.join(root,'dashboard-products.png'),fullPage:true});
+   await dashboard.locator('[data-tab="overview"]').click();
+   await dashboard.mouse.move(1100,40);
+   await dashboard.waitForTimeout(300);
+   await dashboard.screenshot({path:path.join(root,'dashboard-preview.png'),fullPage:true});
+ });
  await test('dry automation starts only after gate and leaves all business buttons untouched',async()=>{const r=await message('start');assert.equal(r.ok,true,r.message);assert.equal((await message('state')).data.runtime.enabled,true);assert.equal(await control.evaluate(()=>clicks+lotteryClicks),0);});
  await test('service worker restart restores the confirmed session',async()=>{
    const targets=await cdp.send('Target.getTargets');const sw=targets.targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(id));
@@ -206,7 +236,7 @@ try{
    await popup.locator('.rule .time').fill('21:39');
    await foreground(screen);
    await popup.close();
-   popup=await ctx.newPage();await popup.goto(`chrome-extension://${id}/popup.html`);
+   popup=await ctx.newPage();await popup.goto(`chrome-extension://${id}/legacy.html`);
    await popup.locator('details').filter({has:popup.locator('#products')}).evaluate(el=>el.open=true);
    await popup.locator('details').filter({has:popup.locator('#rules')}).evaluate(el=>el.open=true);
    assert.equal(await popup.locator('input.main-alias[data-id="abcdef000019"]').inputValue(),'测试银饰');
@@ -220,12 +250,18 @@ try{
    const s=(await message('state')).data;
    assert.deepEqual(s.aliases.abcdef000019,['银链']);assert.equal(s.rules[0].time,'18:37');
  });
- await test('compact popup keeps stop visible and has no UI errors',async()=>{
-   await popup.setViewportSize({width:392,height:580});await popup.reload();
-   await popup.waitForFunction(()=>document.getElementById('status').children.length===4);
-   assert.deepEqual(uiErrors,[]);
-   assert.ok(await popup.locator('#stop').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
-   await popup.screenshot({path:path.join(root,'popup-candidate.png')});
+ await test('minimal popup keeps only open-console and stop controls',async()=>{
+   const mini=await ctx.newPage(),miniErrors=[];mini.on('pageerror',e=>miniErrors.push(String(e)));
+   await mini.setViewportSize({width:320,height:230});
+   await mini.goto(`chrome-extension://${id}/popup.html`);
+   await mini.waitForSelector('#open-dashboard');
+   assert.equal(await mini.locator('#open-dashboard').count(),1);
+   assert.equal(await mini.locator('#stop').count(),1);
+   assert.equal(await mini.locator('#bind').count(),0);
+   assert.equal(await mini.locator('#enable-lottery').count(),0);
+   assert.deepEqual([...uiErrors,...miniErrors],[]);
+   assert.ok(await mini.locator('#stop').isVisible());
+   await mini.screenshot({path:path.join(root,'popup-candidate.png')});
  });
 }catch(e){console.error(e);cases.push({name:'setup-or-run',pass:false,error:String(e)});}finally{await ctx?.close();await writeFile(path.join(root,'browser-integration-result.json'),JSON.stringify({scope:'mock Qianfan pages only; no real product/lottery submission',passed:cases.filter(c=>c.pass).length,total:cases.length,cases},null,2));}
 if(cases.some(c=>!c.pass))process.exitCode=1;
