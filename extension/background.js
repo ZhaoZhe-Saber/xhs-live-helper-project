@@ -570,7 +570,7 @@ async function dispatch(m){await init();switch(m.type){
 }return {ok:true};}
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
-  const popup=sender.url===chrome.runtime.getURL('popup.html'),dashboard=sender.url===chrome.runtime.getURL('dashboard.html'),legacy=sender.url===chrome.runtime.getURL('legacy.html'),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=popup||dashboard||legacy;
+  const popup=(sender.url||'').startsWith(chrome.runtime.getURL('popup.html')),dashboard=(sender.url||'').startsWith(chrome.runtime.getURL('dashboard.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=popup||dashboard;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
   if(ui&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
   if(m.type==='heartbeat'){

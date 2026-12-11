@@ -16,6 +16,7 @@ const PAGE_META={
 const LEDGER_LABEL={success:'成功','dry-run':'试运行',skipped:'已跳过','skipped-busy':'忙碌跳过',missed:'已错过','missed-waiting-lock':'过时未发',cancelled:'已取消',failed:'失败',uncertain:'结果不明','uncertain-recovered':'重启恢复'};
 
 let snapshot=null,refreshing=false,busy=false,activeTab='overview',lastError='',bannerTimer=null;
+let rulesDirty=false,rulesDraft=null;
 const productDrafts=new Map();
 const el=(tag,className='',text='')=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==''&&text!=null)node.textContent=text;return node;};
 const setText=(id,text)=>{const node=$(id);if(node)node.textContent=text??'';};
@@ -75,6 +76,13 @@ function renderStatus(){
   $('quick-products').textContent=products?'关闭语音控制':'开启语音控制';
   $('quick-lottery').disabled=!session||(!lottery&&!(snapshot.next||[]).length);
   $('quick-lottery').textContent=lottery?'关闭定时抽奖':'开启定时抽奖';
+  $('unlisten').disabled=!r.listening&&!r.audioPhase;
+  $('disable-products').disabled=!products;
+  $('disable-lottery').disabled=!lottery;
+  $('pause-card').hidden=!products;
+  $('pause-card').textContent=r.cardPaused?'恢复重复弹卡':'暂停重复弹卡';
+  $('model').disabled=r.listening||['准备中','下载中','校验并解压'].includes(r.model?.state);
+  setText('model-state',`${r.model?.state||'待检查'}${r.model?.percent!=null?' · '+r.model.percent+'%':''}`);
 }
 
 function stat(label,value,hint,tone=''){
@@ -158,6 +166,7 @@ function renderProducts(){
     wrap.append(thumb,meta);productCell.append(wrap);
     const mainTd=el('td','');
     const mainInput=el('input','table-input js-main');mainInput.type='text';mainInput.placeholder='如：菱花烬语';
+    mainInput.dataset.id=product.id;
     mainInput.value=productDrafts.get(`${product.id}:main`)??product.mainAlias??'';
     if(!mainInput.value)mainInput.classList.add('missing');
     mainInput.setAttribute('aria-label',`${product.seq}号主简称`);
@@ -165,6 +174,7 @@ function renderProducts(){
     mainTd.append(mainInput);
     const aliasTd=el('td','');
     const aliasInput=el('input','table-input js-aliases');aliasInput.type='text';aliasInput.placeholder='多个别名用逗号分隔';
+    aliasInput.dataset.id=product.id;
     aliasInput.value=productDrafts.get(`${product.id}:aliases`)??(product.aliases||[]).join('，');
     if(!aliasInput.value)aliasInput.classList.add('missing');
     aliasInput.setAttribute('aria-label',`${product.seq}号其他别名`);
@@ -237,32 +247,58 @@ function renderVoice(){
     stream.scrollTop=stream.scrollHeight;
   }
   const status=$('voice-status');status.replaceChildren();
-  const rows=[['监听',r.listening?'进行中':'未启动'],['音源',r.audioPhase||'—'],['已处理',`${r.recognition?.count||0} 段`],['当前商品',r.current?`${r.current.seq}号 · ${r.current.name.slice(0,10)}`:'—'],['最近口令',r.lastCommand?.text||'—']];
+  const rows=[['监听',r.listening?'进行中':'未启动'],['音源',r.audioPhase||'—'],['模型',r.model?.state||'待检查'],['已处理',`${r.recognition?.count||0} 段`],['当前商品',r.current?`${r.current.seq}号 · ${r.current.name.slice(0,10)}`:'—'],['最近口令',r.lastCommand?.text||'—']];
   for(const [key,value] of rows){status.append(el('dt','',key),el('dd','',value));}
   const last=r.lastCommand;
   $('last-match').textContent=last?`${last.hint||''}${last.text?`\n听到：「${last.text}」`:''}`:'暂无匹配记录';
 }
+function normalizeRule(rule={},index=0){
+  const time=/^([01]\d|2[0-3]):[0-5]\d$/.test(rule.time)?rule.time:'20:00';
+  const days=Array.isArray(rule.days)?rule.days.filter(day=>Number.isInteger(day)&&day>=0&&day<=6):[1,2,3,4,5,6];
+  return {id:rule.id||`custom-${Date.now()}-${index}`,time,days:[...new Set(days)].sort((a,b)=>a-b),enabled:rule.enabled!==false};
+}
+function ensureRulesDraft(){if(!rulesDraft)rulesDraft=(snapshot?.rules||[]).map(normalizeRule);}
+function markRulesDirty(){rulesDirty=true;setText('rules-message','有未保存修改。');}
+function drawRules(){
+  ensureRulesDraft();const wrap=$('rules');wrap.replaceChildren();
+  if(!rulesDraft.length){wrap.append(el('p','rules-empty','还没有抽奖排期。'));return;}
+  rulesDraft.forEach((rule,index)=>{
+    const row=el('div','rule'+(rule.enabled?'':' off'));
+    const enabled=el('input');enabled.type='checkbox';enabled.checked=rule.enabled;enabled.setAttribute('aria-label',`第${index+1}条排期启用`);
+    enabled.addEventListener('change',()=>{rule.enabled=enabled.checked;row.classList.toggle('off',!enabled.checked);markRulesDirty();});
+    const time=el('input','rule-time');time.type='time';time.value=rule.time;time.setAttribute('aria-label',`第${index+1}条时间`);
+    time.addEventListener('input',()=>{rule.time=time.value;markRulesDirty();});
+    const days=el('div','rule-days');
+    for(let day=0;day<7;day++){
+      const chip=el('label','day-chip'+(rule.days.includes(day)?' selected':''));
+      const box=el('input');box.type='checkbox';box.checked=rule.days.includes(day);
+      box.addEventListener('change',()=>{if(box.checked){if(!rule.days.includes(day))rule.days.push(day);}else rule.days=rule.days.filter(value=>value!==day);chip.classList.toggle('selected',box.checked);markRulesDirty();});
+      chip.append(box,el('span','',WEEK[day].replace('周','')));
+      days.append(chip);
+    }
+    const remove=el('button','rule-remove','删除');remove.type='button';
+    remove.addEventListener('click',()=>{rulesDraft.splice(index,1);rulesDirty=true;drawRules();markRulesDirty();});
+    row.append(enabled,time,days,remove);wrap.append(row);
+  });
+}
+function currentRules(){return rulesDraft||snapshot?.rules||[];}
+function readRules(){return currentRules().map(rule=>({id:rule.id,time:rule.time,days:[...rule.days].sort((a,b)=>a-b),enabled:!!rule.enabled}));}
 function renderLottery(){
-  const r=snapshot.runtime,next=snapshot.next||[],rules=snapshot.rules||[],ledger=Object.values(snapshot.ledger||{});
-  const enabled=rules.filter(rule=>rule.enabled);
+  const r=snapshot.runtime,next=snapshot.next||[],rules=snapshot.rules||[],ledger=Object.values(snapshot.ledger||{}),liveRules=currentRules();
+  const enabled=liveRules.filter(rule=>rule.enabled);
   setText('lottery-badge',r.liveWrites?.lottery?'已开启':'未开启');
   setText('lottery-mode',r.liveWrites?.lottery?'自动抽奖运行中':'未开启自动抽奖');
   setText('lottery-count',`${enabled.length} 条启用排期`);
-  setText('rules-count',`${rules.length} 条`);
+  setText('rules-count',`${liveRules.length} 条`);
   if(next.length){
     setText('lottery-next-time',clockFmt.format(new Date(next[0].at)));
     setText('lottery-next-hint',`${fullFmt.format(new Date(next[0].at))} · 上海时间`);
   }else{
     setText('lottery-next-time','暂无排期');
-    setText('lottery-next-hint','在旧版面板保存星期和时间后，这里会自动排期。');
+    setText('lottery-next-hint','在下方编辑并保存星期和时间后，这里会自动排期。');
   }
-  const list=$('rules-list');list.replaceChildren();
-  if(!rules.length)list.append(el('p','rules-empty','还没有抽奖排期。'));
-  else for(const rule of rules){
-    const row=el('div','rule-row'+(rule.enabled?'':' off'));
-    const days=rule.days.map(day=>WEEK[day]).join('、');
-    row.append(el('div','rule-day',days),el('div','rule-time',rule.time),el('div','rule-state',rule.enabled?'启用':'暂停'));
-    list.append(row);
+  if(!rulesDirty&&!$('rules').contains(document.activeElement)){
+    rulesDraft=rules.map(normalizeRule);drawRules();
   }
   const ledgerList=$('ledger-list');ledgerList.replaceChildren();
   const recent=ledger.sort((a,b)=>b.at-a.at).slice(0,6);
@@ -346,9 +382,37 @@ $('copy-diagnostics').addEventListener('click',async()=>{
     catch{$('report').hidden=false;$('report').value=text;$('report').select();}
   }catch(error){showBanner(error.message,true);}
 });
+$('unlisten').addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
+$('disable-products').addEventListener('click',()=>void act('disable-live',{feature:'products'},'语音控制已关闭。'));
+$('disable-lottery').addEventListener('click',()=>void act('disable-live',{feature:'lottery'},'定时抽奖已关闭。'));
+$('pause-card').addEventListener('click',()=>void act('card-pause',{paused:!snapshot?.runtime.cardPaused},'已更新弹卡状态。'));
+$('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
+$('add-rule').addEventListener('click',()=>{
+  ensureRulesDraft();
+  rulesDraft.push(normalizeRule({time:'20:00',days:[1,2,3,4,5,6],enabled:true},rulesDraft.length));
+  rulesDirty=true;drawRules();markRulesDirty();
+});
+$('toggle-rules').addEventListener('click',()=>{
+  ensureRulesDraft();if(!rulesDraft.length)return;
+  const enable=rulesDraft.some(rule=>!rule.enabled);
+  rulesDraft.forEach(rule=>rule.enabled=enable);
+  rulesDirty=true;drawRules();markRulesDirty();
+});
+$('save-rules').addEventListener('click',async()=>{
+  if(busy)return;busy=true;
+  try{
+    const rules=readRules();
+    await call('rules',{rules});
+    rulesDirty=false;rulesDraft=rules.map(normalizeRule);drawRules();
+    setText('rules-message','排期已保存。');showBanner('排期已保存。');
+    await refresh();
+  }catch(error){showBanner(error.message,true);setText('rules-message',error.message);}
+  finally{busy=false;}
+});
 $('banner-close').addEventListener('click',closeBanner);
 
 $('version').textContent=`V${chrome.runtime.getManifest().version}`;
 $('version-foot').textContent=chrome.runtime.getManifest().version;
 const initial=(location.hash||'#overview').slice(1);switchTab(PAGE_META[initial]?initial:'overview');
 void refresh();setInterval(()=>void refresh(),2000);
+globalThis.__DASHBOARD_READY__=true;

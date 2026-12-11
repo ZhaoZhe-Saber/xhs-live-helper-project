@@ -37,7 +37,6 @@
     </nav>
     <div class="sidebar-foot">
       <span id="version" class="muted"></span>
-      <a class="legacy-link" href="legacy.html" target="_blank" rel="noreferrer">高级设置</a>
     </div>
   </aside>
 
@@ -90,6 +89,14 @@
       </div>
 
       <div class="stats" id="stats"></div>
+
+      <div class="control-strip" aria-label="状态控制">
+        <span class="control-label">状态控制</span>
+        <button id="unlisten" class="text-action" type="button">停止监听</button>
+        <button id="disable-products" class="text-action" type="button">关闭语音控制</button>
+        <button id="pause-card" class="text-action" type="button" hidden>暂停重复弹卡</button>
+        <button id="disable-lottery" class="text-action" type="button">关闭定时抽奖</button>
+      </div>
 
       <div class="two-col">
         <article class="card">
@@ -168,6 +175,9 @@
           <dl class="kv" id="voice-status"></dl>
           <div class="card-head"><h3>最近匹配</h3></div>
           <div class="last-match" id="last-match">暂无匹配记录</div>
+          <div class="card-head"><h3>语音模型</h3></div>
+          <p class="model-state" id="model-state">待检查</p>
+          <button id="model" class="secondary model-button" type="button">准备语音模型</button>
         </aside>
       </div>
     </section>
@@ -178,13 +188,19 @@
         <span class="soft-badge" id="lottery-badge">未开启</span>
       </div>
       <div class="lottery-hero">
-        <div><p class="eyebrow">NEXT DRAW</p><h2 id="lottery-next-time">暂无排期</h2><p id="lottery-next-hint" class="muted">在旧版面板保存星期和时间后，这里会自动排期。</p></div>
+        <div><p class="eyebrow">NEXT DRAW</p><h2 id="lottery-next-time">暂无排期</h2><p id="lottery-next-hint" class="muted">在下方编辑并保存星期和时间后，这里会自动排期。</p></div>
         <div class="lottery-meta"><span id="lottery-mode">未开启自动抽奖</span><span id="lottery-count">0 条启用排期</span></div>
       </div>
       <div class="two-col">
         <article class="card">
-          <div class="card-head"><h3>排期列表</h3><span class="soft-badge" id="rules-count">0 条</span></div>
-          <div class="rules-list" id="rules-list"></div>
+          <div class="card-head"><h3>排期编辑</h3><span class="soft-badge" id="rules-count">0 条</span></div>
+          <div class="rules-toolbar">
+            <button id="add-rule" class="mini-btn" type="button">新增时间</button>
+            <button id="toggle-rules" class="mini-btn" type="button">全部开关</button>
+            <button id="save-rules" class="primary" type="button">保存排期</button>
+          </div>
+          <div class="rules-editor" id="rules"></div>
+          <p class="rules-message" id="rules-message" role="status"></p>
         </article>
         <article class="card">
           <div class="card-head"><h3>最近抽奖记录</h3><span class="soft-badge">只读</span></div>
