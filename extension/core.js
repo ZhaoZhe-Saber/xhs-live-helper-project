@@ -106,20 +106,16 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const control=controlCommand(s);if(control)return control;
   if(NEGATIVE.test(s))return {type:'none',reason:'negated',text:s};
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
-  const trigger=[...s.matchAll(/换到|换道|换倒/g)].at(-1);
-  let target='';
-  if(trigger)target=s.slice(trigger.index+2).replace(/^[\s，,。！？!?、]+/,'');
-  else{
-    const link=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,6})号(?:链接|商品)/);
-    if(link&&[...s].length<=8)target=link[0];
-    else{
-      const bare=s.replace(/(?:链接|商品|款|这个|那个|一下|吧|呀|哈)$/,'');
-      if(!/[换切]/.test(bare)&&[...bare].length>=4&&[...bare].length<=6){
-        const direct=matchProductText(bare,list,{partial});
-        if(direct.type==='switch')return {...direct,text:s,bare:true};
-      }
-    }
+  let trigger=null;
+  for(let i=0;i+2<=s.length;i++){
+    if(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')==='huandao')trigger={index:i,length:2};
   }
+  if(!trigger){
+    const fallback=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛/g)].at(-1);
+    if(fallback)trigger={index:fallback.index,length:2};
+  }
+  if(!trigger)return {type:'none',reason:'no-trigger',text:s};
+  const target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
   if(!target)return {type:'none',reason:'no-trigger',text:s};
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};

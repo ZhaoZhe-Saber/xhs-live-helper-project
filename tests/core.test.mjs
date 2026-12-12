@@ -50,9 +50,12 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   assert.equal(parseCommand('换到神秘十字',trio).product.seq,10);
   assert.equal(parseCommand('换到细语流苏',trio).product.seq,111);
   assert.equal(parseCommand('换到金秋暖风',trio).product.seq,27);
-  assert.equal(parseCommand('花甸藏珠',[{seq:18,id:'flower',name:'RORF花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18);
-  assert.equal(parseCommand('花店藏珠',[{seq:18,id:'flower',name:'RORF花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18);
-  assert.equal(parseCommand('十九号链接',products).product.seq,19);
+  const flower=[{seq:18,id:'flower',name:'RORF花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}];
+  assert.equal(parseCommand('花甸藏珠',flower).type,'none');
+  assert.equal(parseCommand('十九号链接',products).type,'none');
+  assert.equal(parseCommand('欢到花甸藏珠',flower).product.seq,18);
+  assert.equal(parseCommand('环岛花店藏珠',flower).product.seq,18);
+  assert.equal(parseCommand('缓到细语流苏',suffix).product.seq,19);
 });
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};

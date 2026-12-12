@@ -38,8 +38,9 @@ function renderStatus(){
   setStatusDot(connected?(r.enabled?'live':'ok'):'');
   $('bind').textContent=connected?'重新连接':'连接并准备';
   setText('connect-hint',connected?(session?'本场已确认':'请到数据大屏确认本场'):'打开千帆直播中控');
-  $('session-actions').hidden=!connected;
-  $('verify').hidden=session;
+  $('session-actions')?.setAttribute('hidden','');
+  $('verify')?.setAttribute('hidden','');
+  $('listen').hidden=!connected;
   $('listen').textContent=listening?'停止监听':'开始监听';
   $('listen').disabled=false;
   $('listen').title='首次使用请先在大屏标签页点击扩展图标打开侧边栏，再开始监听；否则 Chrome 不会授予大屏音频捕获。';
@@ -189,10 +190,6 @@ async function act(type,data,success){
 $('bind').addEventListener('click',async()=>{
   await act('bind',{},'中控已连接。');
   await ensureAutoModel();
-});
-$('verify').addEventListener('click',()=>{
-  if(!confirm('确认这是你的直播间，并且正在开播？'))return;
-  void act('verify',{consent:true},'本场已确认。');
 });
 $('listen').addEventListener('click',async()=>{
   if(snapshot?.runtime?.listening){await act('unlisten',{},'已停止监听。');return;}
