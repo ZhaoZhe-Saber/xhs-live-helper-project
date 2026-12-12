@@ -176,7 +176,7 @@ function updateProducts(control){
     return {...p,mainAlias,aliasNeedsReview:!state.mainAliases?.[p.id]&&info.needsReview,aliases:(state.aliases[p.id]??suggested.slice(1)).filter(x=>x!==mainAlias)};
   });
   const incomplete=products.filter(p=>!p.id||!p.name||!Number.isInteger(p.seq)||p.seq<1).length;
-  Object.assign(state.runtime,{control,products,productRead:{total:products.length,incomplete}});
+  Object.assign(state.runtime,{control,products,productsAt:Date.now(),productRead:{total:products.length,incomplete}});
   return products;
 }
 async function refreshProducts(){const s=await snap(state.runtime.controlTab,true);if(!s)throw Error('中控未连接，请切回中控重新绑定。');return updateProducts(s);}
@@ -326,12 +326,10 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(q.current){cardMisses++;await log('弹卡循环遇到页面异常，正在重试。','warn');if(cardMisses>12){q.current=null;state.runtime.current=null;stopCardLoop();await log('弹卡循环多次异常，已停止该商品；语音监听不受影响。','warn');}}
   else await shutdown('任务执行异常，全部操作已停止，请检查页面。');
 }finally{pumping=false;if(state?.runtime.enabled&&q.current&&state.runtime.liveWrites?.products)startCardLoop();if(state?.runtime.enabled&&(q.pendingLottery||q.pendingSwitch))queueMicrotask(()=>void processQueue());}}
-async function adoptManualExplain(){
+function adoptManualExplain(){
   const r=state.runtime;
   if(!r.liveWrites?.products||q.paused||q.busy||pumping)return;
-  const control=await snap(r.controlTab,true);
-  if(!control||!state.runtime.enabled)return;
-  const products=updateProducts(control);
+  const products=r.products||[];
   const active=products.filter(p=>p.id&&Number.isInteger(p.seq)&&(p.explain||[]).some(label=>/结束讲解|停止讲解|讲解中|正在讲解/.test(label)));
   if(active.length!==1)return;
   const p=active[0];
@@ -354,7 +352,7 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
     await shutdown(error);return;
   }
   disconnectSince=0;
-  void adoptManualExplain();
+  adoptManualExplain();
   for(const slot of clock?.due(state.rules,Date.now())||[]){const key=state.binding.account+':'+slot.slot;if(state.ledger[key])continue;
     const record={key,at:slot.at,observedAt:Date.now(),status:slot.missed?'missed':'claimed',ruleId:slot.ruleId};state.ledger[key]=record;await save();
     if(version!==epoch||!state.runtime.enabled)return;
