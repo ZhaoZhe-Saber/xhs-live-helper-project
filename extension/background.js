@@ -381,13 +381,13 @@ async function voice(text,recognizedAt,partial=false){
   const permitKey=r.liveWrites?.productKey;
   if(!r.enabled||!r.listening)return;
   const hasTrigger=hasTriggerPhrase(text),short=[...normalize(text)].length<=10;
-  if(hasTrigger)triggerUntil=Date.now()+2600;
+  if(hasTrigger)triggerUntil=Date.now()+4000;
   const carry=!hasTrigger&&short&&Date.now()<triggerUntil;
   const parseText=carry?`换到${text}`:text;
-  let cmd=parseCommand(parseText,partial?r.products:[],{partial});
+  let cmd=parseCommand(parseText,r.products||[],{partial});
   if(cmd.type==='stop'){await shutdown('收到停止口令，全部操作及监听已停止。');return;}
   const request=++voiceRequest;
-  if(cmd.type==='none'){
+  if(cmd.type==='none'&&!r.products?.length){
     const snapshot=await voiceControl(!partial);
     if(!snapshot||request!==voiceRequest||version!==epoch||generation!==audioGeneration||!r.enabled||!r.listening)return;
     cmd=parseCommand(parseText,snapshot.products,{partial});
@@ -752,6 +752,11 @@ chrome.runtime.onInstalled.addListener(()=>void init());
 chrome.action.onClicked.addListener(tab=>{
   if(tab?.id==null)return;
   void (async()=>{
+    await init();
+    if(state.runtime.listening){
+      if(chrome.sidePanel?.open)await chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});
+      return;
+    }
     let target=tab;
     if(!/\/iframe\/live_screen\/operation/.test(tab.url||'')){
       const tabs=await chrome.tabs.query({}).catch(()=>[]);
