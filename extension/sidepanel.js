@@ -40,8 +40,8 @@ function renderStatus(){
   setText('connect-hint',connected?(session?'本场已确认':'请到数据大屏确认本场'):'打开千帆直播中控');
   $('session-actions').hidden=!connected;
   $('verify').hidden=session;
-  $('listen').textContent=listening?'监听中':'开始监听';
-  $('listen').disabled=listening;
+  $('listen').textContent=listening?'停止监听':'开始监听';
+  $('listen').disabled=false;
   $('listen').title='首次使用请先在大屏标签页点击扩展图标打开侧边栏，再开始监听；否则 Chrome 不会授予大屏音频捕获。';
 
   const modelState=r.model?.state||'待检查',percent=Number(r.model?.percent);
@@ -54,6 +54,7 @@ function renderStatus(){
   setText('model-state',modelLabel);
   $('model-progress').hidden=!busyModel;
   $('model-bar').style.width=`${Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):0}%`;
+  $('model-line').hidden=modelReady;
 
   $('enable-products').checked=products;
   $('enable-products').disabled=!products&&(!listening||!session);
@@ -64,7 +65,7 @@ function renderStatus(){
   setText('draw-mode',lottery?`已开启${next?' · '+clockFmt.format(new Date(next.at)):''}`:next?'下次 '+clockFmt.format(new Date(next.at)):'暂无排期');
   $('pause-card').hidden=!products;
   $('pause-card').textContent=r.cardPaused?'恢复重复弹卡':'暂停重复弹卡';
-  $('unlisten').disabled=!listening&&!r.audioPhase;
+  $('recognition-line').hidden=!listening&&!r.recognition;
   const rec=r.recognition,last=r.lastCommand;
   setText('recognition-line',rec?`最近识别：${rec.text||'（静音/无文字）'}`:last?`最近命令：${last.type==='none'?'未匹配':last.hint||last.type}`:'最近识别：等待监听');
 }
@@ -194,6 +195,7 @@ $('verify').addEventListener('click',()=>{
   void act('verify',{consent:true},'本场已确认。');
 });
 $('listen').addEventListener('click',async()=>{
+  if(snapshot?.runtime?.listening){await act('unlisten',{},'已停止监听。');return;}
   if(snapshot?.runtime?.model?.state!=='已下载'){
     notify('正在准备语音模型…');
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
@@ -233,7 +235,8 @@ $('enable-lottery').addEventListener('change',async e=>{
   finally{await refresh();}
 });
 $('pause-card').addEventListener('click',()=>void act('card-pause',{paused:!snapshot?.runtime.cardPaused},'弹卡状态已更新。'));
-$('copy-diagnostics').addEventListener('click',async()=>{
+$('copy-diagnostics').addEventListener('click',async event=>{
+  event.preventDefault();event.stopPropagation();
   try{
     const data=await call('diagnostic');
     try{await navigator.clipboard.writeText(data.text);}
@@ -241,7 +244,7 @@ $('copy-diagnostics').addEventListener('click',async()=>{
     notify('诊断日志已复制，可直接发给我。');
   }catch(error){notify(error.message,true);}
 });
-$('unlisten').addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
+$('unlisten')?.addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
 $('stop').addEventListener('click',()=>{
   if(!confirm('确定停止全部自动操作和监听吗？'))return;
   void act('stop',{},'已停止全部操作。');

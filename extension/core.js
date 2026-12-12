@@ -105,11 +105,22 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   if(!s)return {type:'none',reason:'no-action',text:s};
   const control=controlCommand(s);if(control)return control;
   if(NEGATIVE.test(s))return {type:'none',reason:'negated',text:s};
-  const trigger=[...s.matchAll(/换到|换道|换倒/g)].at(-1);
-  if(!trigger)return {type:'none',reason:'no-trigger',text:s};
-  const target=s.slice(trigger.index+2).replace(/^[\s，,。！？!?、]+/,'');
-  if(!target)return {type:'none',reason:'no-trigger',text:s};
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
+  const trigger=[...s.matchAll(/换到|换道|换倒/g)].at(-1);
+  let target='';
+  if(trigger)target=s.slice(trigger.index+2).replace(/^[\s，,。！？!?、]+/,'');
+  else{
+    const link=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,6})号(?:链接|商品)/);
+    if(link&&[...s].length<=8)target=link[0];
+    else{
+      const bare=s.replace(/(?:链接|商品|款|这个|那个|一下|吧|呀|哈)$/,'');
+      if(!/[换切]/.test(bare)&&[...bare].length>=4&&[...bare].length<=6){
+        const direct=matchProductText(bare,list,{partial});
+        if(direct.type==='switch')return {...direct,text:s,bare:true};
+      }
+    }
+  }
+  if(!target)return {type:'none',reason:'no-trigger',text:s};
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};
   const rawExact=exactMatches(target,list),exact=rawExact;

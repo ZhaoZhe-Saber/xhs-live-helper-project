@@ -30,7 +30,7 @@
       <button id="verify" class="text-btn" type="button">确认本场</button>
       <button id="listen" class="primary small" type="button">开始监听</button>
     </div>
-    <div class="model-line">
+    <div class="model-line" id="model-line">
       <span id="model-state">模型待检查</span>
       <button id="model" class="text-btn" type="button" hidden>重试</button>
     </div>
@@ -44,7 +44,6 @@
 
   <div class="quick-actions">
     <button id="pause-card" class="text-btn" type="button" hidden>暂停重复弹卡</button>
-    <button id="unlisten" class="text-btn" type="button">停止监听</button>
     <button id="stop" class="danger-btn" type="button">急停</button>
   </div>
 
@@ -78,10 +77,10 @@
     </div>
   </details>
 
-  <section class="log-box">
-    <div class="log-head"><b>最近操作</b><div class="log-actions"><span id="log-count"></span><button id="copy-diagnostics" class="text-btn" type="button">复制诊断</button></div></div>
+  <details class="log-box" id="log-details">
+    <summary><b>最近操作</b><span id="log-count"></span><button id="copy-diagnostics" class="text-btn" type="button">复制诊断</button></summary>
     <div id="logs" class="logs"></div>
-  </section>
+  </details>
 </main>
 <script type="module" src="sidepanel.js"></script>
 </body>
