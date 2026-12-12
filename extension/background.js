@@ -1,9 +1,9 @@
-import {TaskQueue,Deduper,normalize,parseCommand,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto';
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
@@ -309,10 +309,13 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(q.current){cardMisses++;await log('弹卡循环遇到页面异常，正在重试。','warn');if(cardMisses>12){q.current=null;state.runtime.current=null;stopCardLoop();await log('弹卡循环多次异常，已停止该商品；语音监听不受影响。','warn');}}
   else await shutdown('任务执行异常，全部操作已停止，请检查页面。');
 }finally{pumping=false;if(state?.runtime.enabled&&q.current&&state.runtime.liveWrites?.products)startCardLoop();if(state?.runtime.enabled&&(q.pendingLottery||q.pendingSwitch))queueMicrotask(()=>void processQueue());}}
-function adoptManualExplain(products){
+async function adoptManualExplain(){
   const r=state.runtime;
   if(!r.liveWrites?.products||q.paused||q.busy||pumping)return;
-  const active=(products||[]).filter(p=>p.id&&Number.isInteger(p.seq)&&(p.explain||[]).some(label=>/结束讲解|停止讲解|讲解中|正在讲解/.test(label)));
+  const control=await snap(r.controlTab,true);
+  if(!control||!state.runtime.enabled)return;
+  const products=updateProducts(control);
+  const active=products.filter(p=>p.id&&Number.isInteger(p.seq)&&(p.explain||[]).some(label=>/结束讲解|停止讲解|讲解中|正在讲解/.test(label)));
   if(active.length!==1)return;
   const p=active[0];
   if(q.current?.id===p.id&&q.current?.seq===p.seq)return;
@@ -334,7 +337,7 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
     await shutdown(error);return;
   }
   disconnectSince=0;
-  adoptManualExplain(state.runtime.products);
+  void adoptManualExplain();
   for(const slot of clock?.due(state.rules,Date.now())||[]){const key=state.binding.account+':'+slot.slot;if(state.ledger[key])continue;
     const record={key,at:slot.at,observedAt:Date.now(),status:slot.missed?'missed':'claimed',ruleId:slot.ruleId};state.ledger[key]=record;await save();
     if(version!==epoch||!state.runtime.enabled)return;
@@ -360,14 +363,19 @@ async function voice(text,recognizedAt,partial=false){
   const trial=r.productTrial;
   const permitKey=r.liveWrites?.productKey;
   if(!r.enabled||!r.listening)return;
-  let cmd=parseCommand(text,partial?r.products:[],{partial});
+  const hasTrigger=hasTriggerPhrase(text),short=[...normalize(text)].length<=10;
+  if(hasTrigger)triggerUntil=Date.now()+2600;
+  const carry=!hasTrigger&&short&&Date.now()<triggerUntil;
+  const parseText=carry?`换到${text}`:text;
+  let cmd=parseCommand(parseText,partial?r.products:[],{partial});
   if(cmd.type==='stop'){await shutdown('收到停止口令，全部操作及监听已停止。');return;}
   const request=++voiceRequest;
   if(cmd.type==='none'){
     const snapshot=await voiceControl(!partial);
     if(!snapshot||request!==voiceRequest||version!==epoch||generation!==audioGeneration||!r.enabled||!r.listening)return;
-    cmd=parseCommand(text,snapshot.products,{partial});
+    cmd=parseCommand(parseText,snapshot.products,{partial});
   }
+  if(cmd.type==='switch')triggerUntil=0;
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
   r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
   if(cmd.type==='none')return;

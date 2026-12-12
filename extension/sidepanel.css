@@ -1,7 +1,7 @@
 .setup-actions{display:flex;align-items:center;gap:4px;flex:none}
 .setup-actions .primary{white-space:nowrap}.log-box summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;padding:12px 0;font-size:11px}
 .log-box summary::-webkit-details-marker{display:none}
-.log-box summary b{font-weight:600;color:var(--ink-soft)}
+.log-box summary b{font-weight:500;color:var(--ink-soft)}
 .log-box summary #log-count{font-size:9.5px;color:var(--faint)}
 .log-box summary .text-btn{margin-left:auto}
 .log-box summary:after{content:"";}

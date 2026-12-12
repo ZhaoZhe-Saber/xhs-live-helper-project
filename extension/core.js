@@ -100,6 +100,11 @@ function switchOf(hit,text,products){
   if((products||[]).some(p=>p!==hit.product&&p.id&&Number.isInteger(p.seq)&&p.seq>0&&(p.id===id||p.seq===seq)))return {type:'none',reason:'ambiguous',text};
   return {type:'switch',product:{id,seq,name},text,score:hit.score,mode:hit.mode};
 }
+export function hasTriggerPhrase(raw){
+  const s=normalize(raw);
+  for(let i=0;i+2<=s.length;i++)if(['huandao','kuandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))return true;
+  return /(?:换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛)/.test(s);
+}
 export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const text=String(raw??''),s=normalize(text);
   if(!s)return {type:'none',reason:'no-action',text:s};

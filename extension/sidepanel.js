@@ -34,7 +34,8 @@ function renderStatus(){
   const live=r.control?.live==='live'||r.screen?.live==='live';
   const session=!!r.session,listening=!!r.listening;
   const products=!!r.liveWrites?.products,lottery=!!r.liveWrites?.lottery;
-  setText('status',connected?(r.pageLock==='lottery'?'抽奖处理中':r.enabled?'本场运行中':'千帆已连接'):'未连接千帆');
+  setText('status',connected?'':r.enabled?'本场运行中':'未连接千帆');
+  $('status-dot').title=r.enabled?'本场运行中':connected?'已连接千帆':'未连接千帆';
   setStatusDot(connected?(r.enabled?'live':'ok'):'');
   $('bind').textContent=connected?'重新连接':'连接并准备';
   setText('connect-hint',connected?(session?'本场已确认':'请到数据大屏确认本场'):'打开千帆直播中控');

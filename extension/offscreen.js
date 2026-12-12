@@ -74,7 +74,7 @@ async function modelRange(name,start,end,signal,onBytes){
   const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}return bytes;
 }
 async function modelParts(name,entry,signal,onBytes){
-  const count=2,size=Math.ceil(entry.size/count),jobs=[];
+  const count=3,size=Math.ceil(entry.size/count),jobs=[];
   for(let i=0;i<count;i++){const start=i*size,end=Math.min(entry.size-1,start+size-1);if(start<=end)jobs.push([start,end]);}
   const buffers=await Promise.all(jobs.map(([start,end])=>modelRange(name,start,end,signal,onBytes)));
   const bytes=new Uint8Array(entry.size);let at=0;for(const part of buffers){bytes.set(part,at);at+=part.length;}return bytes;
