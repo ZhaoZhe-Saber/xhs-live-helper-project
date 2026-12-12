@@ -24,21 +24,18 @@
   <section class="setup-card">
     <div class="setup-head">
       <div class="setup-copy"><b>直播连接</b><small id="connect-hint">打开千帆直播中控</small></div>
-      <button id="bind" class="primary" type="button">连接中控</button>
+      <button id="bind" class="primary" type="button">连接并准备</button>
     </div>
     <div class="session-actions" id="session-actions" hidden>
       <button id="verify" class="text-btn" type="button">确认本场</button>
-      <button id="listen" class="text-btn" type="button">开始监听</button>
+      <button id="listen" class="primary small" type="button">开始监听</button>
     </div>
-    <div class="setup-row">
-      <div class="setup-copy"><b>语音模型</b><small id="model-state">待检查</small></div>
-      <button id="model" class="secondary" type="button">准备语音模型</button>
+    <div class="model-line">
+      <span id="model-state">模型待检查</span>
+      <button id="model" class="text-btn" type="button" hidden>重试</button>
     </div>
     <div class="progress" id="model-progress" hidden><div id="model-bar"></div></div>
-  </section>
-
-  <section class="control-card">
-    <div class="control-row">
+    <div class="control-row voice-row">
       <div class="setup-copy"><b>语音控制</b><small id="product-mode">监听后可用</small></div>
       <label class="switch" aria-label="开启语音控制"><input id="enable-products" type="checkbox"><span></span></label>
     </div>

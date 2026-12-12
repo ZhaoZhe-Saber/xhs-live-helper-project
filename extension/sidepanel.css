@@ -1,4 +1,8 @@
-.setup-card{padding:14px 0;border-bottom:1px solid var(--line-soft)}
+.model-line{display:flex;align-items:center;justify-content:space-between;padding-top:8px;font-size:10px;color:var(--muted)}
+.model-line button{font-size:10px;color:var(--muted);padding:0}
+.voice-row{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.primary.small{height:28px;padding:0 10px;font-size:10.5px}
+.session-actions .primary{margin-left:auto}.setup-card{padding:14px 0;border-bottom:1px solid var(--line-soft)}
 .setup-head,.setup-row,.control-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .setup-row{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .setup-copy{min-width:0}

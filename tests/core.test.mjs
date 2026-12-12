@@ -46,6 +46,10 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   const butterfly=[{seq:115,id:'bow',name:'RORF蝶结礼物复古蝴蝶结蕾丝镂空耳钉',mainAlias:'蝶结礼物',aliases:[]}];
   assert.equal(parseCommand('换到蝶结礼物',butterfly).product.seq,115);
   assert.equal(parseCommand('换到叠结礼物',butterfly).product.seq,115);
+  const trio=[{seq:10,id:'cross',name:'RORF神秘十字轻奢',mainAlias:'神秘十字',aliases:[]},{seq:111,id:'fringe',name:'RORF细语流苏项链',mainAlias:'细语流苏',aliases:[]},{seq:27,id:'maple',name:'RORF金秋暖枫项链',mainAlias:'金秋暖枫',aliases:[]}];
+  assert.equal(parseCommand('换到神秘十字',trio).product.seq,10);
+  assert.equal(parseCommand('换到细语流苏',trio).product.seq,111);
+  assert.equal(parseCommand('换到金秋暖风',trio).product.seq,27);
 });
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};

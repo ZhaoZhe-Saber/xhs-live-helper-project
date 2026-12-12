@@ -17,6 +17,7 @@ try{
  cdp=await ctx.browser().newBrowserCDPSession();console.log('Chrome ready');id=(await cdp.send('Extensions.loadUnpacked',{path:ext})).id;console.log('Extension loaded',id);
  popup=await ctx.newPage();popup.on('pageerror',e=>popupErrors.push(String(e)));await popup.goto(`chrome-extension://${id}/sidepanel.html`);await popup.waitForSelector('#bind');await popup.waitForFunction(()=>globalThis.__SIDEPANEL_READY__===true);
  bridge=await ctx.newPage();await bridge.goto(`chrome-extension://${id}/sidepanel.html`);await bridge.waitForSelector('#bind');
+ await bridge.evaluate(()=>chrome.storage.local.set({autoModel:false}));
  control=await ctx.newPage();await control.goto('https://ark.xiaohongshu.com/live_center_control');screen=await ctx.newPage();await screen.goto('https://ark.xiaohongshu.com/iframe/live_screen/operation?roomId=TEST_ROOM_ID_001');
  await test('side panel loads actual MV3 and defaults to no real clicks',async()=>{const r=await message('state');assert.equal(r.ok,true);assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.acceptance.productClicks,false);assert.equal(r.data.acceptance.lotteryClicks,false);});
  await test('the control page offers connection and reads exact product sequence and ID',async()=>{await foreground(control);await popup.locator('#bind').click();const s=await poll(async()=>{const r=await message('state');return r?.data?.binding?.account?r.data:null;});assert.equal(s.runtime.products.length,2);assert.equal(s.runtime.products[0].seq,19);assert.equal(s.runtime.products[0].id,'abcdef000019');});

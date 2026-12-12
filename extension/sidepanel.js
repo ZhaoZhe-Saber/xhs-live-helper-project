@@ -5,7 +5,7 @@ const TZ='Asia/Shanghai';
 const WEEK=['周日','周一','周二','周三','周四','周五','周六'];
 const clockFmt=new Intl.DateTimeFormat('zh-CN',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const logFmt=new Intl.DateTimeFormat('zh-CN',{timeZone:TZ,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-let snapshot=null,refreshing=false,busy=false,rulesDirty=false,rulesDraft=null,noticeTimer=null;
+let snapshot=null,refreshing=false,busy=false,rulesDirty=false,rulesDraft=null,noticeTimer=null,autoModel=true;
 
 async function call(type,data={}){
   const result=await chrome.runtime.sendMessage({to:'background',type,...data});
@@ -36,7 +36,7 @@ function renderStatus(){
   const products=!!r.liveWrites?.products,lottery=!!r.liveWrites?.lottery;
   setText('status',connected?(r.pageLock==='lottery'?'抽奖处理中':r.enabled?'本场运行中':'千帆已连接'):'未连接千帆');
   setStatusDot(connected?(r.enabled?'live':'ok'):'');
-  $('bind').textContent=connected?'重新连接':'连接中控';
+  $('bind').textContent=connected?'重新连接':'连接并准备';
   setText('connect-hint',connected?(session?'本场已确认':'请到数据大屏确认本场'):'打开千帆直播中控');
   $('session-actions').hidden=!connected;
   $('verify').hidden=session;
@@ -46,10 +46,12 @@ function renderStatus(){
 
   const modelState=r.model?.state||'待检查',percent=Number(r.model?.percent);
   const busyModel=['下载中','校验并解压','切换备用源','准备中','校验并启动'].includes(modelState);
+  const modelReady=modelState==='已下载',modelFailed=modelState==='准备失败';
+  $('model').hidden=!modelFailed&&!(autoModel===false&&!modelReady&&!busyModel);
   $('model').disabled=listening||busyModel;
-  $('model').textContent=busyModel?'准备中':modelState==='准备失败'?'重试下载':'准备语音模型';
-  const eta=busyModel?etaText(Number(r.model?.etaMs)):'';
-  setText('model-state',modelState+(Number.isFinite(percent)?` · ${percent}%`:'')+(eta?` · ${eta}`:'')+(r.model?.message?` · ${r.model.message}`:''));
+  $('model').textContent=modelFailed?'重试':busyModel?'准备中':'准备模型';
+  const modelLabel=modelReady?'模型已就绪':busyModel?`模型准备中${Number.isFinite(percent)?` · ${percent}%`:''}${etaText(Number(r.model?.etaMs))?` · ${etaText(Number(r.model?.etaMs))}`:''}`:modelFailed?`模型准备失败${r.model?.message?` · ${r.model.message}`:''}`:'模型待检查';
+  setText('model-state',modelLabel);
   $('model-progress').hidden=!busyModel;
   $('model-bar').style.width=`${Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):0}%`;
 
@@ -156,6 +158,25 @@ async function refresh(){
   catch(error){setText('status','扩展未连接');setStatusDot('');notify(error.message,true);}
   finally{refreshing=false;}
 }
+async function ensureAutoModel(){
+  const setting=await chrome.storage.local.get('autoModel').catch(()=>({}));
+  autoModel=setting.autoModel!==false;
+  if(!autoModel)return;
+  const state=snapshot?.runtime?.model?.state;
+  if(state==='已下载'||['下载中','校验并解压','切换备用源','准备中','校验并启动'].includes(state))return;
+  try{await call('model');}catch(error){notify(error.message,true);}
+  await refresh();
+}
+async function waitForModel(){
+  for(let i=0;i<180;i++){
+    const result=await call('state');snapshot=result;render();
+    const state=result.runtime?.model?.state;
+    if(state==='已下载')return true;
+    if(state==='准备失败')throw Error(result.runtime.model.message||'模型准备失败');
+    await new Promise(resolve=>setTimeout(resolve,800));
+  }
+  throw Error('模型准备超时，请重试。');
+}
 
 async function act(type,data,success){
   if(busy)return;busy=true;
@@ -164,12 +185,20 @@ async function act(type,data,success){
   finally{busy=false;}
 }
 
-$('bind').addEventListener('click',()=>void act('bind',{},'中控已连接。'));
+$('bind').addEventListener('click',async()=>{
+  await act('bind',{},'中控已连接。');
+  await ensureAutoModel();
+});
 $('verify').addEventListener('click',()=>{
   if(!confirm('确认这是你的直播间，并且正在开播？'))return;
   void act('verify',{consent:true},'本场已确认。');
 });
 $('listen').addEventListener('click',async()=>{
+  if(snapshot?.runtime?.model?.state!=='已下载'){
+    notify('正在准备语音模型…');
+    try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
+    catch(error){notify(error.message,true);return;}
+  }
   const screenTab=snapshot?.runtime?.screenTab;
   let streamId=null;
   if(screenTab!=null){
