@@ -21,30 +21,28 @@
 <p id="notice" class="notice" role="status" hidden></p>
 
 <main class="flow">
-  <section class="flow-row">
-    <div class="flow-copy"><div><b>连接中控</b><small id="connect-hint">打开千帆直播中控</small></div></div>
-    <button id="bind" class="primary" type="button">连接中控</button>
-  </section>
-  <div class="session-actions" id="session-actions" hidden>
-    <button id="verify" class="text-btn" type="button">确认本场</button>
-    <button id="listen" class="text-btn" type="button">开始监听</button>
-  </div>
-
-  <section class="flow-row model-row">
-    <div class="flow-copy"><div><b>语音模型</b><small id="model-state">待检查</small></div></div>
-    <button id="model" class="secondary" type="button">准备语音模型</button>
+  <section class="setup-card">
+    <div class="setup-head">
+      <div class="setup-copy"><b>直播连接</b><small id="connect-hint">打开千帆直播中控</small></div>
+      <button id="bind" class="primary" type="button">连接中控</button>
+    </div>
+    <div class="session-actions" id="session-actions" hidden>
+      <button id="verify" class="text-btn" type="button">确认本场</button>
+      <button id="listen" class="text-btn" type="button">开始监听</button>
+    </div>
+    <div class="setup-row">
+      <div class="setup-copy"><b>语音模型</b><small id="model-state">待检查</small></div>
+      <button id="model" class="secondary" type="button">准备语音模型</button>
+    </div>
     <div class="progress" id="model-progress" hidden><div id="model-bar"></div></div>
   </section>
 
-  <section class="flow-row">
-    <div class="flow-copy"><div><b>开启语音控制</b><small id="product-mode">监听后可用</small></div></div>
-    <label class="switch" aria-label="开启语音控制"><input id="enable-products" type="checkbox"><span></span></label>
-  </section>
-  <p id="recognition-line" class="recognition-line">最近识别：等待监听</p>
-
-  <section class="flow-row">
-    <div class="flow-copy"><div><b>定时抽奖</b><small id="draw-mode">上海时间</small></div></div>
-    <label class="switch" aria-label="定时抽奖"><input id="enable-lottery" type="checkbox"><span></span></label>
+  <section class="control-card">
+    <div class="control-row">
+      <div class="setup-copy"><b>语音控制</b><small id="product-mode">监听后可用</small></div>
+      <label class="switch" aria-label="开启语音控制"><input id="enable-products" type="checkbox"><span></span></label>
+    </div>
+    <p id="recognition-line" class="recognition-line">最近识别：等待监听</p>
   </section>
 
   <div class="quick-actions">
@@ -53,8 +51,21 @@
     <button id="stop" class="danger-btn" type="button">急停</button>
   </div>
 
+  <details class="more" id="lottery-config">
+    <summary><span>定时抽奖</span><small id="draw-mode">下次 20:00</small></summary>
+    <div class="more-body">
+      <div class="control-row lottery-toggle">
+        <div class="setup-copy"><b>启用定时抽奖</b><small>到点自动打开千帆抽奖并提交一次</small></div>
+        <label class="switch" aria-label="定时抽奖"><input id="enable-lottery" type="checkbox"><span></span></label>
+      </div>
+      <div class="rules-head"><b>抽奖时间</b><div><button id="add-rule" class="text-btn" type="button">新增</button><button id="toggle-rules" class="text-btn" type="button">全开/全关</button><button id="save-rules" class="secondary small" type="button">保存</button></div></div>
+      <div id="rules" class="rules"></div>
+      <p id="rules-message" class="result" role="status"></p>
+    </div>
+  </details>
+
   <details class="more" id="more">
-    <summary>商品简称与抽奖排期</summary>
+    <summary><span>商品简称</span><small>自动提取，可手动修改</small></summary>
     <div class="more-body">
       <div class="toolbar">
         <input id="product-search" type="search" placeholder="搜索商品" aria-label="搜索商品">
@@ -67,11 +78,6 @@
         <button id="test" class="secondary small" type="button">测试</button>
       </div>
       <p id="command-result" class="result" role="status"></p>
-
-      <div class="divider"></div>
-      <div class="rules-head"><b>抽奖排期</b><div><button id="add-rule" class="text-btn" type="button">新增</button><button id="toggle-rules" class="text-btn" type="button">全开/全关</button><button id="save-rules" class="secondary small" type="button">保存</button></div></div>
-      <div id="rules" class="rules"></div>
-      <p id="rules-message" class="result" role="status"></p>
     </div>
   </details>
 

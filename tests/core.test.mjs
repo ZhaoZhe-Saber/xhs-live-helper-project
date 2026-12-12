@@ -29,7 +29,7 @@ test('RORF核心词简称提取',()=>{
   const review=suggestAliasInfo('RORF·甲乙丙丁戊己庚');
   assert.equal(review.main,'甲乙丙丁');assert.equal(review.needsReview,true);
   assert.equal(suggestAliases('RORF·【7折清仓】红运小马手链红绳编织细手绳')[0],'红运小马');
-  assert.equal(suggestAliases('RORF·【5折清仓】红运小马项链女生肖马上有钱')[0],'红运小马');assert.equal(suggestAliases('RORF·星光轨迹珍珠耳钉镶钻设计感小众高级感耳饰女')[0],'星光轨迹');
+  assert.equal(suggestAliases('RORF·【5折清仓】红运小马项链女生肖马上有钱')[0],'红运小马');assert.equal(suggestAliases('RORF·星光轨迹珍珠耳钉镶钻设计感小众高级感耳饰女')[0],'星光轨迹');assert.equal(suggestAliases('RORF·蝶结礼物复古蝴蝶结蕾丝镂空耳钉女精致优雅气质百搭小众耳饰')[0],'蝶结礼物');
 });
 test('非RORF商品名保留兜底建议',()=>{
   const suggested=suggestAliases('复古银链19号项链');
@@ -43,6 +43,9 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   const many=[{seq:41,id:'daisy',name:'RORF秋日小雏菊',mainAlias:'秋日小雏菊',aliases:[]},{seq:102,id:'lace',name:'RORF咖金蕾丝复古镂空蕾丝排钻耳钉',mainAlias:'咖金蕾丝',aliases:[]},{seq:3,id:'iris',name:'RORF鸢尾水滴',mainAlias:'鸢尾水滴',aliases:[]}];
   assert.equal(parseCommand('换到佳金蕾丝',many).product.seq,102);
   assert.equal(parseCommand('换到咖金蕾丝',many).product.seq,102);assert.equal(parseCommand('换道咖金蕾丝',many).product.seq,102);
+  const butterfly=[{seq:115,id:'bow',name:'RORF蝶结礼物复古蝴蝶结蕾丝镂空耳钉',mainAlias:'蝶结礼物',aliases:[]}];
+  assert.equal(parseCommand('换到蝶结礼物',butterfly).product.seq,115);
+  assert.equal(parseCommand('换到叠结礼物',butterfly).product.seq,115);
 });
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};

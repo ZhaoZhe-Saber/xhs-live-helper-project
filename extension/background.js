@@ -3,7 +3,7 @@ import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto';
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
@@ -74,6 +74,7 @@ let saveTail=Promise.resolve();
 const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger}}));return saveTail;};
 const serial=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
 async function log(text,level='info',actor='auto'){
+  if(actor==='auto'&&actionActor==='manual')actor='manual';
   if(actor==='auto'&&/(?:中控已连接|本场已确认|本地识别已启动|本场已启用|已保存|已停止监听|已暂停重复弹卡|已恢复重复弹卡)/.test(text))actor='manual';
   const now=Date.now(),last=state.logs[0];
   if(last&&last.text===text&&now-last.at<8000){last.at=now;last.count=(last.count||1)+1;await save();return;}
@@ -461,7 +462,7 @@ function diagnosticText(payload){
   ];
   return lines.join('\n');
 }
-async function dispatch(m){await init();switch(m.type){
+async function dispatchAction(m){await init();switch(m.type){
   case 'state':{
     const tab=await currentTab();
     let page='other';
@@ -632,6 +633,7 @@ async function dispatch(m){await init();switch(m.type){
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}
+async function dispatch(m){actionActor='manual';try{return await dispatchAction(m);}finally{actionActor='auto';}}
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
   const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel;

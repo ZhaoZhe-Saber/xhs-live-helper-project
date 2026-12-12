@@ -31,7 +31,7 @@ try{
    assert.equal(await popup.locator('#enable-products').count(),1);
    assert.equal(await popup.locator('#enable-lottery').count(),1);
    assert.equal(await popup.locator('#logs').count(),1);
-   await popup.locator('#more').evaluate(e=>e.open=true);
+   await popup.locator('#lottery-config').evaluate(e=>e.open=true);await popup.locator('#more').evaluate(e=>e.open=true);
    await popup.waitForSelector('#products .product-row');
    assert.equal(await popup.locator('#products .product-row').count(),2);
    assert.ok(await popup.locator('#rules .rule').count()>=1);
@@ -42,7 +42,7 @@ try{
  });
  await test('side panel renders at 400x900 without horizontal scroll or UI errors',async()=>{
    await popup.setViewportSize({width:400,height:900});
-   await popup.locator('#more').evaluate(e=>e.open=true);
+   await popup.locator('#lottery-config').evaluate(e=>e.open=true);await popup.locator('#more').evaluate(e=>e.open=true);
    await popup.waitForTimeout(300);
    assert.deepEqual(popupErrors,[]);
    assert.equal(await popup.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),true);
@@ -236,6 +236,7 @@ try{
      document.querySelector('#launcher').onclick=()=>{document.querySelector('#dialog').hidden=false;window.drawerOpens=(window.drawerOpens||0)+1;};
    });
    await control.locator('#dialog').evaluate(e=>e.hidden=true);
+   await popup.locator('#lottery-config').evaluate(e=>e.open=true);
    await popup.locator('label.switch').filter({has:popup.locator('#enable-lottery')}).click();
    await popup.waitForFunction(()=>document.querySelector('#enable-lottery').checked);
    assert.equal((await message('state')).data.runtime.listening,false);
@@ -270,7 +271,7 @@ try{
  await test('saved aliases and schedules survive a side panel reopen',async()=>{await popup.reload();await foreground(popup);await popup.waitForFunction(()=>globalThis.__SIDEPANEL_READY__===true);const s=(await message('state')).data;assert.deepEqual(s.aliases.abcdef000019,['银链']);assert.equal(s.rules[0].time,'18:37');});
  await test('saved aliases, schedules and test preview survive side panel reload',async()=>{
    await foreground(popup);
-   await popup.locator('#more').evaluate(e=>e.open=true);
+   await popup.locator('#lottery-config').evaluate(e=>e.open=true);await popup.locator('#more').evaluate(e=>e.open=true);
    await popup.waitForSelector('#products .product-row');
    const productRow=popup.locator('#products .product-row[data-id="abcdef000019"]');
    await productRow.locator('input.js-main').fill('测试银饰');
@@ -285,7 +286,7 @@ try{
    await popup.reload();
    await foreground(popup);
    await popup.waitForFunction(()=>globalThis.__SIDEPANEL_READY__===true);
-   await popup.locator('#more').evaluate(e=>e.open=true);
+   await popup.locator('#lottery-config').evaluate(e=>e.open=true);await popup.locator('#more').evaluate(e=>e.open=true);
    await popup.waitForSelector('#products .product-row');
    assert.equal(await popup.locator('#products .product-row[data-id="abcdef000019"] input.js-main').inputValue(),'测试银饰');
    assert.equal(await popup.locator('#rules .rule .rule-time').first().inputValue(),'21:39');
