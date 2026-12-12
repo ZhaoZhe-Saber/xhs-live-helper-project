@@ -327,16 +327,17 @@
         if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
         try{row.scrollIntoView({block:'center',behavior:'instant'});}catch{}await sleep(150);
         if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
-        const current=rows().map(rowData).filter(item=>item.seq&&(item.id===m.product.id||item.seq===m.product.seq));
-        if(!valid()||current.length!==1||current[0].id!==m.product.id||current[0].seq!==m.product.seq||rowData(row).id!==m.product.id||rowData(row).seq!==m.product.seq)return {ok:false,skipped:true,message:'目标商品发生变化，本次未点击。'};
-        if(!/^(讲解|开始讲解)$/.test(label(explain)))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
+        const current=rows().map(row=>({row,p:rowData(row)})).filter(item=>item.p.seq&&(item.p.id===m.product.id||item.p.seq===m.product.seq));
+        if(!valid()||current.length!==1||current[0].p.id!==m.product.id||current[0].p.seq!==m.product.seq)return {ok:false,skipped:true,message:'目标商品发生变化，本次未点击。'};
+        const freshRow=current[0].row,latestExplain=buttons(freshRow).explain[0];
+        if(!latestExplain||!/^(讲解|开始讲解)$/.test(label(latestExplain)))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
         const clickedAt=Date.now();
-        explain.click();
+        latestExplain.click();
         for(let i=0;i<20;i++){
           if(i)await sleep(100);
           if(!valid())return {ok:false,uncertain:true,message:'点击后页面状态中断。请在中控检查结果。'};
-          let confirmedRow=row;
-          if(!row.isConnected){
+          let confirmedRow=freshRow;
+          if(!freshRow.isConnected){
             const updated=rows().filter(candidate=>{const data=rowData(candidate);return data.seq&&(data.seq===p.seq||data.id===p.id);});
             if(updated.length!==1)continue;
             confirmedRow=updated[0];
@@ -365,15 +366,17 @@
       if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
       try{card.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(150);
       if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
-      const current=rows().map(rowData).filter(item=>item.seq&&(item.id===m.product.id||item.seq===m.product.seq));
-      if(!valid()||current.length!==1||current[0].id!==m.product.id||current[0].seq!==m.product.seq||rowData(row).id!==m.product.id||rowData(row).seq!==m.product.seq||cardButton(row)!==card||cardState(card)!=='ready')return {ok:false,skipped:true,reason:'card-changed',message:'目标商品或弹卡按钮发生变化，本次未点击。'};
+      const current=rows().map(row=>({row,p:rowData(row)})).filter(item=>item.p.seq&&(item.p.id===m.product.id||item.p.seq===m.product.seq));
+      if(!valid()||current.length!==1||current[0].p.id!==m.product.id||current[0].p.seq!==m.product.seq)return {ok:false,skipped:true,reason:'card-changed',message:'目标商品发生变化，本次未点击。'};
+      const freshCard=cardButton(current[0].row);
+      if(!freshCard||cardState(freshCard)!=='ready'||disabled(freshCard))return {ok:true,waiting:true,reason:'card-changed'};
       const clickedAt=Date.now();lastCardClickAt=clickedAt;
-      try{card.click();}catch{return {ok:false,transient:true,message:'点击弹卡按钮失败，稍后重试。'};}
+      try{freshCard.click();}catch{return {ok:false,transient:true,message:'点击弹卡按钮失败，稍后重试。'};}
       for(let i=0;i<12;i++){
         if(i)await sleep(100);
         if(!valid())return {ok:false,uncertain:true,message:'弹卡后页面状态中断，请在中控检查。'};
-        if(!row.isConnected)break;
-        const again=cardButton(row);
+        if(!current[0].row.isConnected)break;
+        const again=cardButton(current[0].row);
         if(!again||cardState(again)!=='ready')return {ok:true,clickedAt};
       }
       return {ok:true,clickedAt,unconfirmed:true};

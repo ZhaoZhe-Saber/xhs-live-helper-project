@@ -51,6 +51,7 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   assert.equal(parseCommand('换到细语流苏',trio).product.seq,111);
   assert.equal(parseCommand('换到金秋暖风',trio).product.seq,27);
   assert.equal(parseCommand('花甸藏珠',[{seq:18,id:'flower',name:'RORF花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18);
+  assert.equal(parseCommand('花店藏珠',[{seq:18,id:'flower',name:'RORF花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18);
   assert.equal(parseCommand('十九号链接',products).product.seq,19);
 });
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
