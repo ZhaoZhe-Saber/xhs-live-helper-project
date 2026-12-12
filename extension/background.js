@@ -377,8 +377,11 @@ async function voice(text,recognizedAt,partial=false){
   }
   if(cmd.type==='switch')triggerUntil=0;
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
-  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
-  if(cmd.type==='none')return;
+  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),trigger:hasTrigger||carry,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
+  if(cmd.type==='none'){
+    if(!partial&&(hasTrigger||carry))await log(`语音未命中：${text} → ${cmd.reason||commandHint(cmd)}`,'warn');
+    return;
+  }
   if(cmd.type==='pause'||cmd.type==='resume'){await setCardPaused(cmd.type==='pause');return;}
   if(r.pageLock==='lottery'||q.activeKind==='lottery'||q.pendingLottery){
     r.lastCommand.hint='抽奖窗口处理中，语音商品操作已暂缓；请等抽奖结束后再说一次。';

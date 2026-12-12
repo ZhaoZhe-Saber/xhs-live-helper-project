@@ -21,7 +21,7 @@ function notify(text,error=false){
   noticeTimer=setTimeout(()=>{$('notice').hidden=true;},error?8000:3500);
 }
 function setText(id,text){const node=$(id);if(node)node.textContent=text??'';}
-function setStatusDot(state){$('status-dot').className=state;}
+function setStatusDot(state){const el=$('status-dot');if(el)el.className=`inline-dot ${state}`;}
 function etaText(ms){
   if(!Number.isFinite(ms)||ms<=0)return '';
   const seconds=Math.ceil(ms/1000);
@@ -35,7 +35,7 @@ function renderStatus(){
   const session=!!r.session,listening=!!r.listening;
   const products=!!r.liveWrites?.products,lottery=!!r.liveWrites?.lottery;
   setText('status',connected?'':r.enabled?'本场运行中':'未连接千帆');
-  $('status-dot').title=r.enabled?'本场运行中':connected?'已连接千帆':'未连接千帆';
+  const dot=$('status-dot');if(dot)dot.title=r.enabled?'本场运行中':connected?'已连接千帆':'未连接千帆';
   setStatusDot(connected?(r.enabled?'live':'ok'):'');
   $('bind').textContent=connected?'重新连接':'连接并准备';
   setText('connect-hint',connected?(session?'本场已确认':'请到数据大屏确认本场'):'打开千帆直播中控');
@@ -277,6 +277,6 @@ $('save-rules').addEventListener('click',async()=>{
   finally{busy=false;}
 });
 
-$('version').textContent=`V${chrome.runtime.getManifest().version}`;
+const versionNode=$('version');if(versionNode)versionNode.textContent=`V${chrome.runtime.getManifest().version}`;
 void refresh();setInterval(()=>void refresh(),900);
 globalThis.__SIDEPANEL_READY__=true;

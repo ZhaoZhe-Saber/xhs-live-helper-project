@@ -149,11 +149,11 @@ async function start(id){if(active)throw Error('正在监听');const version=can
   await ctx.audioWorklet.addModule('capture-processor.js');if(version!==cancel)throw Error('已取消');
   node=new AudioWorkletNode(ctx,'qf-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});source.connect(node);node.connect(ctx.destination);active=true;lastAck=Date.now();lastSound=Date.now();
   node.port.onmessage=({data:m})=>{if(!active)return;if(m.type==='pcm'){if(outstanding>=12){dropped++;return;}outstanding++;worker.postMessage({type:'audio',pcm:m.pcm.buffer},[m.pcm.buffer]);}
-    if(m.type==='tick'){if(m.rms>0.0005)lastSound=Date.now();
+    if(m.type==='tick'){if(m.rms>0.0005)lastSound=Date.now();if(ctx?.state!=='running')void ctx.resume().catch(()=>{});
       chrome.runtime.sendMessage({to:'background',type:'tick',stats:{rms:m.rms,sampleRate:m.sampleRate,outstanding,dropped,context:ctx.state}}).then(r=>{if(r?.ok)lastAck=Date.now();}).catch(()=>{});
     }};
   track.addEventListener('ended',()=>void fail('大屏音轨已中断，语音已停止。请重新打开大屏后监听。'),{once:true});
-  lease=setInterval(()=>{if(Date.now()-lastAck>20000)void fail('无法收到大屏音频采样，语音已停止。请确认播放器有声后再试。');},1000);
+  lease=setInterval(()=>{if(Date.now()-lastAck>60000)void fail('大屏音频长时间无响应，语音已停止。请确认播放器有声后再点开始监听。');},1000);
   return {ok:true};
 }
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{if(sender.id!==chrome.runtime.id||m?.to!=='offscreen')return;

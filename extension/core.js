@@ -119,8 +119,12 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
     const fallback=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛/g)].at(-1);
     if(fallback)trigger={index:fallback.index,length:2};
   }
-  if(!trigger)return {type:'none',reason:'no-trigger',text:s};
-  const target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
+  let target='';
+  if(trigger)target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
+  else{
+    const link=s.match(/^([0-9零〇一二两三四五六七八九十百千]{1,6})号链接$/);
+    if(link)target=link[0];
+  }
   if(!target)return {type:'none',reason:'no-trigger',text:s};
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};

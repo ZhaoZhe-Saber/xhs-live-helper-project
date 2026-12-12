@@ -1,4 +1,6 @@
-.setup-actions{display:flex;align-items:center;gap:4px;flex:none}
+.feature{padding:11px 0;border-bottom:1px solid rgba(90,65,70,.08)}
+.feature .control-row{align-items:center}.inline-dot{display:inline-block;width:6px;height:6px;margin-left:4px;border-radius:50%;background:var(--faint);vertical-align:1px}
+.inline-dot.live,.inline-dot.ok{background:var(--green)}.setup-actions{display:flex;align-items:center;gap:4px;flex:none}
 .setup-actions .primary{white-space:nowrap}.log-box summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;padding:12px 0;font-size:11px}
 .log-box summary::-webkit-details-marker{display:none}
 .log-box summary b{font-weight:500;color:var(--ink-soft)}

@@ -8,20 +8,12 @@
 <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
-<header class="head">
-  <div class="brand">
-    <div class="brand-copy">
-      <p class="status"><i id="status-dot"></i><span id="status">正在读取…</span></p>
-    </div>
-    <span id="version" class="version"></span>
-  </div>
-</header>
 <p id="notice" class="notice" role="status" hidden></p>
 
 <main class="flow">
   <section class="setup-card">
     <div class="setup-head">
-      <div class="setup-copy"><b>直播连接</b><small id="connect-hint">打开千帆直播中控</small></div>
+      <div class="setup-copy"><b>直播连接 <i id="status-dot" class="inline-dot"></i></b><small id="connect-hint">打开千帆直播中控</small></div>
       <div class="setup-actions">
         <button id="bind" class="primary" type="button">连接并准备</button>
         <button id="listen" class="primary small" type="button" hidden>开始监听</button>
@@ -32,7 +24,10 @@
       <button id="model" class="text-btn" type="button" hidden>重试</button>
     </div>
     <div class="progress" id="model-progress" hidden><div id="model-bar"></div></div>
-    <div class="control-row voice-row">
+  </section>
+
+  <section class="feature">
+    <div class="control-row">
       <div class="setup-copy"><b>语音控制</b><small id="product-mode">监听后可用</small></div>
       <label class="switch" aria-label="开启语音控制"><input id="enable-products" type="checkbox"><span></span></label>
     </div>
@@ -44,7 +39,7 @@
     <button id="stop" class="danger-btn" type="button">急停</button>
   </div>
 
-  <details class="more" id="lottery-config">
+  <details class="more feature" id="lottery-config">
     <summary><span>定时抽奖</span><small id="draw-mode">下次 20:00</small></summary>
     <div class="more-body">
       <div class="control-row lottery-toggle">
