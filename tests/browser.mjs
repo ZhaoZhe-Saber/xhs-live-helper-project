@@ -214,14 +214,15 @@ try{
      assert.equal(await control.locator('#lottery-test-mask').count(),0);
    }finally{await control.evaluate(()=>document.querySelector('#lottery-test-mask')?.remove());await control.locator('#dialog').evaluate(e=>e.hidden=true);}
  });
- await test('open lottery drawer blocks voice product clicks',async()=>{
+ await test('open lottery drawer no longer blocks product clicks',async()=>{
    await control.locator('#dialog').evaluate(e=>e.hidden=false);
+   await control.locator('.goods-card').first().locator('button').evaluate(e=>{e.textContent='讲解';e.nextElementSibling.textContent='弹卡';});
    try{
      await arm({productsAccepted:true});
      const before=await control.evaluate(()=>clicks);
      const r=await content(controlId,'execute',{kind:'switch',boot:snapshot.boot,token:'test-token',product:{id:'abcdef000019',seq:19},allowWrite:true});
-     assert.equal(r.skipped,true);assert.match(r.message,/抽奖窗口|弹窗/);
-     assert.equal(await control.evaluate(()=>clicks),before);
+     assert.equal(r.ok,true,r.message);
+     assert.equal(await control.evaluate(()=>clicks),before+1);
    }finally{await control.locator('#dialog').evaluate(e=>e.hidden=true);}
  });
  await test('explicitly enabled mock lottery opens the drawer once on schedule and submits once',async()=>{

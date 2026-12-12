@@ -133,6 +133,7 @@
       await dismissBlockingLayer(doc.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
       await sleep(200);
     }
+    if(button.isConnected&&!disabled(button))return {ok:true};
     return {ok:false,reason:disabledReason||'「确定发起」按钮在等待时间内仍不可点击，本次未提交。'};
   }
   const LOTTERY_TITLES=new Set(['直播抽奖','发起抽奖']);
@@ -212,7 +213,6 @@
     const launcher=lotteryLauncher();
     if(!launcher)return {opened:false,error:'未找到「直播抽奖」入口。请确认中控「营销工具」已加载。'};
     if(!hit(launcher)){try{launcher.scrollIntoView({block:'center',behavior:'instant'});}catch{}await sleep(150);}
-    if(!hit(launcher))return {opened:false,error:'「直播抽奖」入口不可点击，请检查页面遮挡。'};
     launcher.click();
     const panel=await waitForLotteryPanel(7000);
     return panel?{opened:true,panel,where:panel.where}:{opened:true,error:'已点击「直播抽奖」，但 7 秒内未读到抽奖窗口。若浏览器新开了标签页，本版本暂不会操作新标签页，请查看插件日志确认窗口位置。'};
@@ -299,8 +299,8 @@
           if(openedByUs)await closeLotteryPanel();
           return {ok:false,skipped:true,message:prepared.reason};
         }
-        if(!deadline()||!valid()||findLotteryPanel()?.button!==panel.button||!lotterySnapshot().ready){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};}
         const button=panel.button;
+        if(!deadline()||!valid()||!button.isConnected||disabled(button)){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};}
         const before=lotteryFeedbackBefore();
         const clickedAt=Date.now();
         button.click();
@@ -315,8 +315,6 @@
           if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,message:'提交后抽奖窗口已关闭，按已发起处理，不重试。'};
         }return {ok:false,uncertain:true,message:'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
       }
-      const blocked=blockingOverlay();
-      if(blocked&&!(m.kind==='card'&&blocked==='抽奖窗口'))return m.kind==='card'?{ok:true,waiting:true,reason:'overlay',message:`${blocked}打开中，暂缓弹卡。`}:{ok:false,skipped:true,message:`${blocked}打开中，本次商品操作已暂缓，不会误点。`};
       const matches=rows().map(row=>({row,p:rowData(row)})).filter(({p})=>p.seq&&(p.id===m.product.id||p.seq===m.product.seq));
       const matched=matches.length===1?matches[0]:null;
       if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:'目标商品已变化或编号不唯一，本次未点击。请核对中控后再说一次。'};
