@@ -744,27 +744,6 @@ chrome.tabs.onActivated.addListener(()=>{if(state?.runtime.enabled)void tick();}
 chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());
-// Side panel is the only UI. If the action is opened from the control tab, switch
-// to the paired data screen once, then take the capture authorization while the
-// original action-click gesture is still valid. No close/reopen dance is needed.
-chrome.action.onClicked.addListener(tab=>{
-  if(tab?.id==null)return;
-  void (async()=>{
-    await init();
-    if(state.runtime.listening){
-      if(chrome.sidePanel?.open)await chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});
-      return;
-    }
-    let target=tab;
-    if(!/\/iframe\/live_screen\/operation/.test(tab.url||'')){
-      const tabs=await chrome.tabs.query({}).catch(()=>[]);
-      const screen=tabs.find(item=>/\/iframe\/live_screen\/operation/.test(item.url||''));
-      if(screen){target=screen;await chrome.tabs.update(screen.id,{active:true}).catch(()=>{});}
-    }
-    if(chrome.sidePanel?.open)await chrome.sidePanel.open({tabId:target.id}).catch(()=>{});
-    if(/\/iframe\/live_screen\/operation/.test(target.url||'')){
-      try{await rememberCapture(target.id,await chrome.tabCapture.getMediaStreamId({targetTabId:target.id}));}catch{}
-    }
-  })();
-});
-if(chrome.sidePanel?.setPanelBehavior)void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(()=>{});
+// Let Chrome open the side panel directly from the action click. Calling
+// sidePanel.open() after an await loses the user gesture and can silently fail.
+if(chrome.sidePanel?.setPanelBehavior)void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true}).catch(()=>{});
