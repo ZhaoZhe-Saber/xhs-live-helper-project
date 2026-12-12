@@ -59,7 +59,8 @@ function renderStatus(){
 
   $('enable-products').checked=products;
   $('enable-products').disabled=!products&&(!listening||!session);
-  setText('product-mode',products?(r.cardPaused?'弹卡已暂停':'语音控制已开启'):listening?'监听中 · 可开启':'先开始监听');
+  $('product-mode').hidden=products;
+  setText('product-mode',products?'':listening?'':'先开始监听');
   $('enable-lottery').checked=lottery;
   $('enable-lottery').disabled=!lottery&&(!session||!(snapshot.next||[]).length);
   const next=snapshot.next?.[0];

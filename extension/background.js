@@ -256,7 +256,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       entry.status='dispatched';await save();if(cancelled())return{ok:false};
       const res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
       entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
-      if(!res||res.uncertain)await shutdown('抽奖结果不明，所有任务已停止。请人工检查，程序不重试。');return res;
+      if(!res||res.uncertain){await log('抽奖结果不明：只停止本次抽奖，语音和弹卡继续；请人工检查，程序不重试。','warn');return res;}
     }finally{r.pageLock=null;}
   }
   if(task.kind==='card'&&!liveProduct){q.current=null;r.current=null;stopCardLoop();return {ok:true,waiting:true};}
