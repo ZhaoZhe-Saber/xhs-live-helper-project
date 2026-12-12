@@ -1,6 +1,6 @@
 import {TaskQueue,Deduper,normalize,parseCommand,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
 import accepted from './acceptance.js';
-const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0;
+const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null;
@@ -73,7 +73,12 @@ async function init(){
 let saveTail=Promise.resolve();
 const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger}}));return saveTail;};
 const serial=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
-async function log(text,level='info'){state.logs.unshift({at:Date.now(),text,level});state.logs=state.logs.slice(0,100);state.runtime.status=text;await save();}
+async function log(text,level='info',actor='auto'){
+  if(actor==='auto'&&/(?:中控已连接|本场已确认|本地识别已启动|本场已启用|已保存|已停止监听|已暂停重复弹卡|已恢复重复弹卡)/.test(text))actor='manual';
+  const now=Date.now(),last=state.logs[0];
+  if(last&&last.text===text&&now-last.at<8000){last.at=now;last.count=(last.count||1)+1;await save();return;}
+  state.logs.unshift({at:now,text,level,actor,count:1});state.logs=state.logs.slice(0,100);state.runtime.status=text;await save();
+}
 async function message(tab,m){if(tab==null)return null;return chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0}).catch(()=>null);}
 async function attach(tab){await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});}
 async function snap(tab,full=false,lottery=false){const r=await message(tab,{type:'snapshot',full,lottery});return r?.ok?r.data:null;}
@@ -127,17 +132,17 @@ async function stopAudio(){
   }catch{}
   void saveRuntime();
 }
-async function shutdown(reason='所有自动操作已停止。'){
+async function shutdown(reason='所有自动操作已停止。',quiet=false){
   epoch++;q.stop();stopCardLoop();voiceSnapshot=null;pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await stopAudio();
-  for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');await log(reason,'warn');void saveRuntime();
+  for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');if(!quiet)await log(reason,'warn');void saveRuntime();
 }
 async function fresh(full=false,lottery=false){const [control,screen]=await Promise.all([snap(state.runtime.controlTab,full,lottery),snap(state.runtime.screenTab)]);return {control,screen};}
 async function bind(){
   const tab=await pickTab('control'),url=new URL(tab?.url||'about:blank');
   if(url.origin!=='https://ark.xiaohongshu.com'||url.pathname!=='/live_center_control')throw Error('请先打开千帆直播中控，再点连接。');
-  const stopping=shutdown('正在连接千帆中控。'),version=epoch;
+  const stopping=shutdown('正在连接千帆中控。',true),version=epoch;
   await stopping;await attach(tab.id);
   const control=await snap(tab.id,true);
   if(version!==epoch)throw Error('连接已取消。');
@@ -145,7 +150,7 @@ async function bind(){
   state.binding={account:control.account,boundAt:Date.now(),identityKind:'visible-shop-name-fingerprint-manually-confirmed'};
   state.runtime.controlTab=tab.id;
   updateProducts(control);
-  await log('中控已连接。开播后到数据大屏确认本场。');
+  await log('中控已连接。开播后到数据大屏确认本场。','info','manual');
 }
 function updateProducts(control){
   const products=(control.products||[]).map(p=>{
@@ -167,13 +172,13 @@ async function verify(consent){if(!state.binding)throw Error('请先连接千帆
   }
   if(!consent)throw Error('请勾选「这是我的直播间，正在开播」。');
   if(version!==epoch)throw Error('已停止。请重新确认本场。');
-  const stopping=shutdown('正在确认本场。');
+  const stopping=shutdown('正在确认本场。',true);
   const verifying=epoch;
   await stopping;state.runtime.screenTab=tab.id;await attach(tab.id);const {control,screen}=await fresh(true);
   if(!control||control.account!==state.binding.account||control.live!=='live'||!control.startLabel||screen?.live!=='live')throw Error('无法同时确认中控与大屏正在直播，保持停止。请检查页面。');
   if(verifying!==epoch||screen.room!==room)throw Error('页面已变化，请重新确认本场。');
   state.runtime.session={id:crypto.randomUUID(),account:control.account,room,startLabel:control.startLabel,controlBoot:control.boot,screenBoot:screen.boot,manualConfirmedAt:Date.now()};
-  state.runtime.screen=screen;updateProducts(control);await log('本场已确认。可以开启语音控制或定时抽奖。');
+  state.runtime.screen=screen;updateProducts(control);await log('本场已确认。可以开启语音控制或定时抽奖。','info','manual');
 }
 async function start(){
   const version=epoch;
@@ -212,7 +217,7 @@ function stopCardLoop(){
 function startCardLoop(){
   if(cardTimer)return;
   cardTimer=setInterval(()=>{
-    if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused||state.runtime.pageLock==='lottery'){if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused)stopCardLoop();return;}
+    if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused){if(!state?.runtime.enabled||!state.runtime.liveWrites?.products||!q.current||q.paused)stopCardLoop();return;}
     if(Date.now()<nextCardAt)return;
     void processQueue();
   },1200);
@@ -319,7 +324,15 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
   const version=epoch;
   const {control,screen}=await fresh();if(version!==epoch||!state.runtime.enabled)return;
   state.runtime.control=control;state.runtime.screen=screen;
-  const error=gate(state.binding,state.runtime.session,control,screen);if(error){await shutdown(error);return;}
+  const error=gate(state.binding,state.runtime.session,control,screen);
+  if(error){
+    if(/页面连接已中断或超时/.test(error)){
+      if(!disconnectSince)disconnectSince=Date.now();
+      if(Date.now()-disconnectSince<15000)return;
+    }
+    await shutdown(error);return;
+  }
+  disconnectSince=0;
   adoptManualExplain(state.runtime.products);
   for(const slot of clock?.due(state.rules,Date.now())||[]){const key=state.binding.account+':'+slot.slot;if(state.ledger[key])continue;
     const record={key,at:slot.at,observedAt:Date.now(),status:slot.missed?'missed':'claimed',ruleId:slot.ruleId};state.ledger[key]=record;await save();
@@ -377,7 +390,7 @@ async function setCardPaused(paused){
   r.cardPaused=paused;
   if(paused){stopCardLoop();if(q.activeKind==='card'){q.generation++;await message(r.controlTab,{type:'stop'});}}
   else if(q.current&&r.enabled&&r.liveWrites?.products)startCardLoop();
-  await log(paused?'已暂停重复弹卡。':'已恢复重复弹卡。');
+  await log(paused?'已暂停重复弹卡。':'已恢复重复弹卡。','info','manual');
   void saveRuntime();
 }
 async function audioStart(consent,providedStreamId){
@@ -418,7 +431,7 @@ async function audioStart(consent,providedStreamId){
     runtime.audioPhase=null;
     runtime.model={state:'已下载'};
     await chrome.storage.local.set({modelPrepared:true}).catch(()=>{});
-    await log('本地识别已启动，请说「换到19号」或「换＋商品简称」。');
+    await log('本地识别已启动，请说「换到19号」或「换＋商品简称」。','info','manual');
     void saveRuntime();
   }catch(e){
     if(!current())return;
@@ -623,7 +636,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
   const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
-  if(ui&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
+  if(ui&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。','info','manual');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
   if(m.type==='products-changed'){
     const tab=sender.tab?.id;
     void init().then(async()=>{
@@ -699,6 +712,7 @@ chrome.runtime.onConnect.addListener(port=>{
   void init();
 });
 chrome.tabs.onRemoved.addListener(id=>{if(id===state?.runtime.controlTab||id===state?.runtime.screenTab)void shutdown('千帆或音源页面已关闭，全部任务已停止。');});
+chrome.tabs.onActivated.addListener(()=>{if(state?.runtime.enabled)void tick();});
 chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());

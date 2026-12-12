@@ -29,7 +29,7 @@ test('RORF核心词简称提取',()=>{
   const review=suggestAliasInfo('RORF·甲乙丙丁戊己庚');
   assert.equal(review.main,'甲乙丙丁');assert.equal(review.needsReview,true);
   assert.equal(suggestAliases('RORF·【7折清仓】红运小马手链红绳编织细手绳')[0],'红运小马');
-  assert.equal(suggestAliases('RORF·【5折清仓】红运小马项链女生肖马上有钱')[0],'红运小马');
+  assert.equal(suggestAliases('RORF·【5折清仓】红运小马项链女生肖马上有钱')[0],'红运小马');assert.equal(suggestAliases('RORF·星光轨迹珍珠耳钉镶钻设计感小众高级感耳饰女')[0],'星光轨迹');
 });
 test('非RORF商品名保留兜底建议',()=>{
   const suggested=suggestAliases('复古银链19号项链');

@@ -152,7 +152,7 @@ export class Deduper{
   constructor(){this.last='';this.at=0;}
   accept(cmd,now=Date.now()){if(cmd.type==='none')return false;const key=[cmd.type,cmd.product?.id,cmd.product?.seq].join(':');if(this.last===key&&now-this.at<3500)return false;this.last=key;this.at=now;return true;}
 }
-const ALIAS_MODIFIERS=['轻奢','复古','精致','气质','女款','男款','百搭','通勤','爱心','镂空','镶钻','毛衣链','耳钉','耳饰','项链','手链','戒指','新款','小众','高级','简约','法式','甜美','时尚','设计','爆款','日常','饰品','首饰','款'];
+const ALIAS_MODIFIERS=['轻奢','复古','精致','气质','女款','男款','百搭','通勤','爱心','镂空','镶钻','珍珠','毛衣链','耳钉','耳饰','项链','手链','戒指','新款','小众','高级','简约','法式','甜美','时尚','设计','爆款','日常','饰品','首饰','款'];
 const ALIAS_CATEGORIES=['毛衣链','锁骨链','耳钉','耳饰','耳环','项链','手链','戒指','饰品','首饰'];
 const CJK_RUN=/^[\u3400-\u9fff]+$/;
 function legacySuggestAliases(name){
