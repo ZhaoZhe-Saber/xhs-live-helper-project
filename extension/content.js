@@ -21,6 +21,12 @@
     return {live,startLabel};
   }
   function rows(){return [...document.querySelectorAll('.goods-card')].filter(visible);}
+  function productRow(product){
+    const all=rows().map(row=>({row,p:rowData(row)})).filter(x=>x.p.seq);
+    const byId=product?.id?all.filter(x=>x.p.id===product.id):[];
+    const hits=byId.length?byId:all.filter(x=>x.p.seq===product?.seq);
+    return hits.length===1?hits[0]:null;
+  }
   function rowData(row){
     const info=row.querySelector('.goods-card__info-row')||row;
     const ids=[...new Set([...clean(info).matchAll(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{6,80})/g)].map(m=>m[1]))];
@@ -333,8 +339,7 @@
           if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,message:'提交后抽奖窗口已关闭，按已发起处理，不重试。'};
         }return {ok:false,uncertain:true,message:'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
       }
-      const matches=rows().map(row=>({row,p:rowData(row)})).filter(({p})=>p.seq&&(p.id===m.product.id||p.seq===m.product.seq));
-      const matched=matches.length===1?matches[0]:null;
+      const matched=productRow(m.product);
       if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:'目标商品已变化或编号不唯一，本次未点击。请核对中控后再说一次。'};
       const {row,p}=matched,b=buttons(row);
       if(m.kind==='switch'){
@@ -345,9 +350,9 @@
         if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
         try{row.scrollIntoView({block:'center',behavior:'instant'});}catch{}await sleep(150);
         if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
-        const current=rows().map(row=>({row,p:rowData(row)})).filter(item=>item.p.seq&&(item.p.id===m.product.id||item.p.seq===m.product.seq));
-        if(!valid()||current.length!==1||current[0].p.id!==m.product.id||current[0].p.seq!==m.product.seq)return {ok:false,skipped:true,message:'目标商品发生变化，本次未点击。'};
-        const freshRow=current[0].row,latestExplain=buttons(freshRow).explain[0];
+        const current=productRow(m.product);
+        if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,message:'目标商品发生变化，本次未点击。'};
+        const freshRow=current.row,latestExplain=buttons(freshRow).explain[0];
         if(!latestExplain||!/^(讲解|开始讲解)$/.test(label(latestExplain)))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
         const clickedAt=Date.now();
         latestExplain.click();
@@ -384,17 +389,17 @@
       if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
       try{card.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(150);
       if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
-      const current=rows().map(row=>({row,p:rowData(row)})).filter(item=>item.p.seq&&(item.p.id===m.product.id||item.p.seq===m.product.seq));
-      if(!valid()||current.length!==1||current[0].p.id!==m.product.id||current[0].p.seq!==m.product.seq)return {ok:false,skipped:true,reason:'card-changed',message:'目标商品发生变化，本次未点击。'};
-      const freshCard=cardButton(current[0].row);
+      const current=productRow(m.product);
+      if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,reason:'card-changed',message:'目标商品发生变化，本次未点击。'};
+      const freshCard=cardButton(current.row);
       if(!freshCard||cardState(freshCard)!=='ready'||disabled(freshCard))return {ok:true,waiting:true,reason:'card-changed'};
       const clickedAt=Date.now();lastCardClickAt=clickedAt;
       try{freshCard.click();}catch{return {ok:false,transient:true,message:'点击弹卡按钮失败，稍后重试。'};}
       for(let i=0;i<12;i++){
         if(i)await sleep(100);
         if(!valid())return {ok:false,uncertain:true,message:'弹卡后页面状态中断，请在中控检查。'};
-        if(!current[0].row.isConnected)break;
-        const again=cardButton(current[0].row);
+        if(!current.row.isConnected)break;
+        const again=cardButton(current.row);
         if(!again||cardState(again)!=='ready')return {ok:true,clickedAt};
       }
       return {ok:true,clickedAt,unconfirmed:true};

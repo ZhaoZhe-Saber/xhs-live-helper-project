@@ -124,6 +124,10 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   else{
     const link=s.match(/^([0-9零〇一二两三四五六七八九十百千]{1,6})号链接$/);
     if(link)target=link[0];
+    else{
+      const tail=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,4})号的$/);
+      if(tail)target=`${tail[1]}号`;
+    }
   }
   if(!target)return {type:'none',reason:'no-trigger',text:s};
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;

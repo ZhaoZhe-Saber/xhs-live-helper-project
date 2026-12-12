@@ -341,7 +341,7 @@ async function adoptManualExplain(){
   startCardLoop();
   void log(`检测到手动讲解${p.seq}号，18秒后开始弹卡循环。`);
 }
-async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<750)return;lastTickAt=Date.now();tickBusy=true;try{
+async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<1000)return;lastTickAt=Date.now();tickBusy=true;try{
   const version=epoch;
   const {control,screen}=await fresh();if(version!==epoch||!state.runtime.enabled)return;
   state.runtime.control=control;state.runtime.screen=screen;
