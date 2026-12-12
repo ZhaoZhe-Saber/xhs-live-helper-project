@@ -283,7 +283,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(res.already||res.skipped){
     await log(res.message,res.skipped?'warn':'info');
     if(task.kind==='card'){q.current=null;r.current=null;stopCardLoop();void saveRuntime();}
-    else if(task.kind==='switch'&&res.already&&!res.dry){r.current=task.product;q.current=task.product;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;startCardLoop();void saveRuntime();}
+    else if(task.kind==='switch'&&res.already&&!res.dry){r.current=task.product;q.current=task.product;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;startCardLoop();void saveRuntime();}
     return {...res,ok:false,skipped:true};
   }
   if(res.dry){await log(res.message||`试运行：应讲解${task.product.seq}号；未点击。`);return res;}
@@ -291,12 +291,12 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     if(task.kind==='switch'){
       r.current=task.product;
       r.lastProductClick={seq:task.product.seq,at:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt};
-      r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=res.clickedAt+20000;
+      r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=res.clickedAt+18000;
       await log(`已点击讲解${task.product.seq}号，开始循环弹卡。`);
       startCardLoop();
       void saveRuntime();
     }else if(task.kind==='card'){
-      lastCardClick=res.clickedAt||Date.now();nextCardAt=lastCardClick+20000;r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
+      lastCardClick=res.clickedAt||Date.now();nextCardAt=lastCardClick+18000;r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
       if(r.cardClicks===1||r.cardClicks%20===0)await log(`已弹卡${task.product.seq}号（本商品第${r.cardClicks}次）。`);
     }
   }else if(task.kind==='card'&&res.transient){
@@ -317,9 +317,9 @@ function adoptManualExplain(products){
   const p=active[0];
   if(q.current?.id===p.id&&q.current?.seq===p.seq)return;
   r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
-  q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;
+  q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;
   startCardLoop();
-  void log(`检测到手动讲解${p.seq}号，20秒后开始弹卡循环。`);
+  void log(`检测到手动讲解${p.seq}号，18秒后开始弹卡循环。`);
 }
 async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<750)return;lastTickAt=Date.now();tickBusy=true;try{
   const version=epoch;

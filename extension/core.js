@@ -108,7 +108,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
   let trigger=null;
   for(let i=0;i+2<=s.length;i++){
-    if(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')==='huandao')trigger={index:i,length:2};
+    if(['huandao','kuandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))trigger={index:i,length:2};
   }
   if(!trigger){
     const fallback=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛/g)].at(-1);
@@ -225,7 +225,7 @@ export function aliasConflicts(items){
 function labelThreshold(label){
   const len=[...label].length;
   const errors=len<=2?0:len===3?1:len===4?1:2;
-  return 1-(errors+.18)/len;
+  return Math.max(.62,1-(errors+.18)/len);
 }
 function bestLabelMatch(text,label){
   if(text.includes(label))return {score:1,mode:'exact',matched:label,same:label.length,index:text.indexOf(label)};

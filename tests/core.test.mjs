@@ -56,6 +56,11 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   assert.equal(parseCommand('欢到花甸藏珠',flower).product.seq,18);
   assert.equal(parseCommand('环岛花店藏珠',flower).product.seq,18);
   assert.equal(parseCommand('缓到细语流苏',suffix).product.seq,19);
+  const stars=[{seq:117,id:'star',name:'RORF星光轨迹',mainAlias:'星光轨迹',aliases:[]},{seq:118,id:'lucky',name:'RORF圣诞幸运星',mainAlias:'圣诞幸运星',aliases:[]}];
+  assert.equal(parseCommand('换到星光轨迹',stars).product.seq,117);
+  assert.equal(parseCommand('欢到星光轨迹',stars).product.seq,117);
+  assert.equal(parseCommand('换到圣诞幸运星',stars).product.seq,118);
+  assert.equal(parseCommand('环岛圣诞幸运星',stars).product.seq,118);
 });
 test('保存简称时默认建议不拦截，显式重名才拦截',()=>{
   const withDefaults=name=>{const s=suggestAliases(name);return{name,mainAlias:s[0]??'',aliases:s.slice(1)}};

@@ -207,7 +207,6 @@ $('listen').addEventListener('click',async()=>{
       streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screenTab});
     }catch{}
   }
-  if(!confirm('确认已戴耳机，且电脑播放声不会进入直播推流？'))return;
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
