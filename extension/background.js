@@ -81,6 +81,21 @@ async function log(text,level='info',actor='auto'){
   state.logs.unshift({at:now,text,level,actor,count:1});state.logs=state.logs.slice(0,100);state.runtime.status=text;await save();
 }
 async function message(tab,m){if(tab==null)return null;return chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0}).catch(()=>null);}
+async function lotteryNewTab(before,entry){
+  const deadline=entry.at+30000;
+  for(let i=0;i<14;i++){
+    await new Promise(r=>setTimeout(r,300));
+    if(Date.now()>=deadline)return null;
+    let tabs=[];try{tabs=await chrome.tabs.query({});}catch{return null;}
+    const tab=tabs.find(t=>!before.has(t.id)&&/ark\.xiaohongshu\.com/i.test(t.url||''));
+    if(!tab)continue;
+    try{await chrome.scripting.executeScript({target:{tabId:tab.id},files:['content.js']});}catch{}
+    await new Promise(r=>setTimeout(r,250));
+    const res=await message(tab.id,{type:'lottery-direct',deadline});
+    if(res){await chrome.tabs.remove(tab.id).catch(()=>{});return res;}
+  }
+  return null;
+}
 async function attach(tab){await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});}
 async function snap(tab,full=false,lottery=false){const r=await message(tab,{type:'snapshot',full,lottery});return r?.ok?r.data:null;}
 async function currentTab(){
@@ -254,7 +269,9 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     try{
       const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
       entry.status='dispatched';await save();if(cancelled())return{ok:false};
-      const res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
+      const beforeTabs=new Set((await chrome.tabs.query({})).map(t=>t.id));
+      let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
+      if(liveLottery&&res&&!res.ok&&!res.uncertain&&!res.dry){const direct=await lotteryNewTab(beforeTabs,entry);if(direct)res=direct;}
       entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
       if(!res||res.uncertain){await log('抽奖结果不明：只停止本次抽奖，语音和弹卡继续；请人工检查，程序不重试。','warn');return res;}
     }finally{r.pageLock=null;}

@@ -137,7 +137,7 @@
     return {ok:false,reason:disabledReason||'「确定发起」按钮在等待时间内仍不可点击，本次未提交。'};
   }
   const LOTTERY_TITLES=new Set(['直播抽奖','发起抽奖']);
-  const LOTTERY_FINAL='确定发起';
+  const LOTTERY_FINAL=/^(?:确定发起|确定|发起抽奖|立即发起)$/;
   const LOTTERY_LABELS=['参与条件设置','奖品类型','抽奖口令','奖品名称','奖品个数','抽奖时间','过滤设置'];
   function findLotteryPanel(){
     // Search the control page and every same-origin iframe. The vendor may mount
@@ -145,7 +145,7 @@
     const titles=[],finals=[];
     for(const doc of docs()){
       titles.push(...[...doc.querySelectorAll('h1,h2,h3,h4,[role="heading"],div,span')].filter(e=>visible(e)&&LOTTERY_TITLES.has(clean(e))));
-      const candidates=[...doc.querySelectorAll('button,[role="button"],a,[class*="btn"],[class*="button"],[tabindex]')].filter(e=>visible(e)&&clean(e)===LOTTERY_FINAL);
+      const candidates=[...doc.querySelectorAll('button,[role="button"],a,[class*="btn"],[class*="button"],[tabindex]')].filter(e=>visible(e)&&LOTTERY_FINAL.test(clean(e)));
       finals.push(...candidates.filter(e=>!candidates.some(other=>other!==e&&other.contains(e))));
     }
     const panels=[];
@@ -163,7 +163,7 @@
     return null;
   }
   function finalVisible(){
-    return docs().some(doc=>[...doc.querySelectorAll('button,[role="button"],a,span,div')].some(e=>visible(e)&&clean(e)===LOTTERY_FINAL));
+    return docs().some(doc=>[...doc.querySelectorAll('button,[role="button"],a,span,div')].some(e=>visible(e)&&LOTTERY_FINAL.test(clean(e))));
   }
   function lotterySnapshot(){
     const found=findLotteryPanel();
@@ -250,6 +250,24 @@
     return out;
   }
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  async function lotteryDirect(m){
+    const deadline=()=>!m.deadline||Date.now()<m.deadline;
+    const panel=findLotteryPanel();
+    if(!panel||!panel.button)return {ok:false,skipped:true,message:'新标签页未读到抽奖窗口或「确定发起」。'};
+    if(!deadline())return {ok:false,skipped:true,message:'抽奖任务已超时。'};
+    const prepared=await prepareLotteryButton(panel.button);
+    if(!prepared.ok)return {ok:false,skipped:true,message:prepared.reason};
+    const button=panel.button;
+    if(!deadline()||disabled(button))return {ok:false,skipped:true,message:'抽奖按钮状态变化，本次未提交。'};
+    const before=lotteryFeedbackBefore();button.click();
+    for(let i=0;i<25;i++){await sleep(100);
+      const alerts=lotteryFeedbackSince(before);
+      if(alerts.some(t=>/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(t)))return {ok:true,clickedAt:Date.now(),closed:true,message:'新标签页确认抽奖发起成功。'};
+      if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'新标签页提示抽奖失败，本次不重试。'};
+      if(!findLotteryPanel())return {ok:true,clickedAt:Date.now(),closed:true,message:'新标签页抽奖窗口已关闭，按已发起处理。'};
+    }
+    return {ok:false,uncertain:true,message:'新标签页无法确认抽奖结果，不重试。'};
+  }
   async function execute(m){
     if(busy)throw Error('页面正在处理上一项操作，本次已取消。');
     if(!armed||m.token!==armed.token||Date.now()>armed.expires||m.boot!==boot)throw Error('本场操作授权已过期，已停止。请重新核验。');
@@ -428,6 +446,7 @@
         return {ok:true};
       }
       if(m.type==='execute')return await execute(m);
+      if(m.type==='lottery-direct')return await lotteryDirect(m);
       return {ok:false};
     })().then(reply,e=>reply({ok:false,message:e.message}));return true;
   });
