@@ -53,6 +53,9 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   const flower=[{seq:18,id:'flower',name:'RORF花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}];
   assert.equal(parseCommand('花甸藏珠',flower).type,'none');
   assert.equal(parseCommand('十九号链接',products).product.seq,19);
+  const four=[{seq:4,id:'four',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}];
+  assert.equal(parseCommand('社号链接',four).product.seq,4);
+  assert.equal(parseCommand('四号链积',four).product.seq,4);
   assert.equal(parseCommand('一百零三号的',[{seq:103,id:'ring',name:'RORF蕾丝金环',mainAlias:'蕾丝金环',aliases:[]}]).product.seq,103);
   assert.equal(parseCommand('万到浅翠心屿',[{seq:121,id:'jade',name:'RORF浅翠心屿',mainAlias:'浅翠心屿',aliases:[]}]).product.seq,121);
   assert.equal(parseCommand('换到次金环',[{seq:103,id:'ring',name:'RORF蕾丝金环',mainAlias:'蕾丝金环',aliases:[]}]).product.seq,103);

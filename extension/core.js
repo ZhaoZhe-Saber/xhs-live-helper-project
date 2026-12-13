@@ -63,13 +63,18 @@ function controlCommand(s){
 }
 // ASR often inserts a date or a product code. A bare number only counts when it
 // stands alone, follows an action word, or clearly points at one product.
+// ASR homophones for spoken digits. Normalize a raw token like 社/丝/似 into the
+// canonical digit before parsing, so 社号链接 -> 4号链接.
+const DIGIT_HOMOPHONES={零:'零',〇:'零',一:'一',衣:'一',依:'一',伊:'一',以:'一',乙:'一',二:'二',儿:'二',耳:'二',尔:'二',而:'二',两:'二',三:'三',山:'三',伞:'三',散:'三',衫:'三',四:'四',似:'四',寺:'四',死:'四',私:'四',丝:'四',斯:'四',思:'四',社:'四',五:'五',午:'五',伍:'五',无:'五',舞:'五',屋:'五',六:'六',流:'六',留:'六',刘:'六',陆:'六',七:'七',妻:'七',期:'七',起:'七',气:'七',其:'七',奇:'七',八:'八',巴:'八',爸:'八',吧:'八',拔:'八',九:'九',酒:'九',久:'九',就:'九',旧:'九',救:'九',舅:'九',十:'十',时:'十',实:'十',食:'十',石:'十',是:'十',试:'十',市:'十',事:'十',拾:'十',百:'百',摆:'百',白:'百',佰:'百',千:'千',签:'千',迁:'千',钱:'千',浅:'千',欠:'千'};
+function homophoneDigits(s){return [...String(s??'')].map(c=>DIGIT_HOMOPHONES[c]||c).join('');}
 function spokenNumbers(s,force=false){
-  const matches=[...s.matchAll(/([0-9零〇一二两三四五六七八九十百千]{1,6})号/g)];
+  const digitChars='0-9零〇一二两三四五六七八九十百千'+Object.keys(DIGIT_HOMOPHONES).join('');
+  const matches=[...s.matchAll(new RegExp(`([${digitChars}]{1,6})号`,'g'))];
   const action=/(?:切换到|换到|切到|换)/.exec(s);
   const scope=action?matches.filter(m=>m.index>=action.index):matches;
   const found=[];
   for(const m of scope){
-    const number=chineseNumber(m[1]);
+    const number=chineseNumber(homophoneDigits(m[1]));
     if(number!=null&&number>0&&!found.some(item=>item.number===number))found.push({number,index:m.index,label:m[0]});
   }
   if(!found.length)return found;
@@ -128,7 +133,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   let target='';
   if(trigger)target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
   else{
-    const link=s.match(/^([0-9零〇一二两三四五六七八九十百千]{1,6})号链接$/);
+    const link=s.match(/^([^\s，。！？!?、,：:；;]{1,6})号(?:链接|链积|链继|链级|连接)$/);
     if(link)target=link[0];
     else{
       const tail=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,4})号的$/);

@@ -436,6 +436,8 @@ async function audioStart(consent,providedStreamId){
   if(preparingModel)throw Error('语音模型正在准备，请等模型显示「已下载」。');
   const tab=await pickTab('screen');
   if(tab?.id!==runtime.screenTab)throw Error('请回到刚确认的有声大屏，再点「开始监听」。');
+  const [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
+  if(activeTab?.id!==tab.id)await chrome.tabs.update(tab.id,{active:true}).catch(()=>{});
   // Starting audio can also start the already confirmed dry run.
   if(!runtime.enabled)await start();
   const current=()=>generation===audioGeneration&&runtime.enabled;
@@ -756,12 +758,20 @@ chrome.runtime.onInstalled.addListener(()=>void init());
 // await anything before them, and do not switch tabs.
 chrome.action.onClicked.addListener(tab=>{
   if(tab?.id==null)return;
-  if(!state?.runtime?.listening&&/\/iframe\/live_screen\/operation/.test(tab.url||'')){
-    try{
-      const request=chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
-      void request.then(streamId=>rememberCapture(tab.id,streamId)).catch(()=>{});
-    }catch{}
-  }
   if(chrome.sidePanel?.open)void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});
+  if(state?.runtime?.listening)return;
+  const screenUrl=/\/iframe\/live_screen\/operation/;
+  void (async()=>{
+    if(screenUrl.test(tab.url||'')){
+      try{const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});await rememberCapture(tab.id,streamId);}catch{}
+      return;
+    }
+    const tabs=await chrome.tabs.query({}).catch(()=>[]);
+    const screen=tabs.find(item=>screenUrl.test(item.url||''));
+    if(screen){
+      await chrome.tabs.update(screen.id,{active:true}).catch(()=>{});
+      try{const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screen.id});await rememberCapture(screen.id,streamId);}catch{}
+    }
+  })();
 });
 if(chrome.sidePanel?.setPanelBehavior)void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(()=>{});
