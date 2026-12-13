@@ -134,7 +134,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   let target='';
   if(trigger)target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
   else{
-    const link=[...s.matchAll(new RegExp(`([${NUM_CHARS}]{1,6})号(?:链接|链积|链继|链级|连接)`,'g'))].at(-1);
+    const link=[...s.matchAll(new RegExp(`([${NUM_CHARS}]{1,6})号(?:链接|链积|链继|链级|连接|节价|价格|节)`,'g'))].at(-1);
     if(link)target=link[0];
     else{
       const tail=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,4})号的$/);

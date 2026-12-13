@@ -156,3 +156,5 @@ test('新口令取消当前任务但保留最新待办',async()=>{const q=new Ta
 test('三号链接在长句中可命中',()=>assert.equal(parseCommand('那我想想看到三号链接三号链接是还没有讲完',[{seq:3,id:'three',name:'鸢尾水滴',mainAlias:'鸢尾水滴',aliases:[]}]).product.seq,3));
 
 test('看到八号链接可命中',()=>assert.equal(parseCommand('看到八号链接',[{seq:8,id:'eight',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).product.seq,8));
+
+test('八十四号节价可命中',()=>assert.equal(parseCommand('这个是我们的八十四号节价格是二十九块八',[{seq:84,id:'x84',name:'珠光鎏韵',mainAlias:'珠光鎏韵',aliases:[]}]).product.seq,84));
