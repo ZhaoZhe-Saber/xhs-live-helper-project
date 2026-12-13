@@ -200,16 +200,7 @@ $('listen').addEventListener('click',async()=>{
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
     catch(error){notify(error.message,true);return;}
   }
-  const screenTab=snapshot?.runtime?.screenTab;
-  let streamId=null;
-  if(screenTab!=null){
-    try{
-      const [active]=await chrome.tabs.query({active:true,currentWindow:true});
-      if(active?.id!==screenTab)await chrome.tabs.update(screenTab,{active:true});
-      streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screenTab});
-    }catch{}
-  }
-  await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
+  await act('watch-live',{sessionConsent:true,consent:true},'监听已启动。');
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{

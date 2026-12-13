@@ -744,6 +744,16 @@ chrome.tabs.onActivated.addListener(()=>{if(state?.runtime.enabled)void tick();}
 chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());
-// Let Chrome open the side panel directly from the action click. Calling
-// sidePanel.open() after an await loses the user gesture and can silently fail.
-if(chrome.sidePanel?.setPanelBehavior)void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true}).catch(()=>{});
+// Both calls must be made synchronously in the action click gesture. Do not
+// await anything before them, and do not switch tabs.
+chrome.action.onClicked.addListener(tab=>{
+  if(tab?.id==null)return;
+  if(!state?.runtime?.listening&&/\/iframe\/live_screen\/operation/.test(tab.url||'')){
+    try{
+      const request=chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
+      void request.then(streamId=>rememberCapture(tab.id,streamId)).catch(()=>{});
+    }catch{}
+  }
+  if(chrome.sidePanel?.open)void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});
+});
+if(chrome.sidePanel?.setPanelBehavior)void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(()=>{});
