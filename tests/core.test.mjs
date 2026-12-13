@@ -62,6 +62,7 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   assert.equal(parseCommand('一百零三号的',[{seq:103,id:'ring',name:'RORF蕾丝金环',mainAlias:'蕾丝金环',aliases:[]}]).product.seq,103);
   assert.equal(parseCommand('万到浅翠心屿',[{seq:121,id:'jade',name:'RORF浅翠心屿',mainAlias:'浅翠心屿',aliases:[]}]).product.seq,121);
   assert.equal(parseCommand('换到次金环',[{seq:103,id:'ring',name:'RORF蕾丝金环',mainAlias:'蕾丝金环',aliases:[]}]).product.seq,103);
+  assert.equal(parseCommand('换到那个翠雨猪类这个你们去一下',[{seq:113,id:'pearl',name:'RORF翠屿珠泪',mainAlias:'翠屿珠泪',aliases:[]}]).product.seq,113);
   assert.equal(parseCommand('换到钻向',[{seq:57,id:'drill',name:'RORF钻镶十字',mainAlias:'钻镶十字',aliases:[]}]).product.seq,57);
   assert.equal(parseCommand('换到难幸运气',[{seq:118,id:'lucky',name:'RORF圣诞幸运星',mainAlias:'圣诞幸运星',aliases:[]}]).product.seq,118);
   assert.equal(parseCommand('换套浅翠心屿',[{seq:121,id:'jade',name:'RORF浅翠心屿',mainAlias:'浅翠心屿',aliases:[]}]).product.seq,121);

@@ -176,7 +176,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
     if(new Set(top.map(hit=>hit.product.id)).size===1)return switchOf(top[0],s,list);
     return {type:'none',reason:'ambiguous',text:s,candidates:top.slice(0,3)};
   }
-  const fuzzy=matchProductText(target,list,{partial});
+  const fuzzy=matchProductText(target,list,{partial,allowStatement:Boolean(trigger)});
   if(fuzzy.type==='switch'||fuzzy.reason==='ambiguous'||fuzzy.reason==='statement')return {...fuzzy,text:s};
   if(rawExact.length||rawNumbers.length)return {type:'none',reason:'statement',text:s};
   if(!list.length)return {type:'none',reason:'no-action',text:s};
@@ -278,7 +278,7 @@ function bestLabelMatch(text,label){
   }
   return best;
 }
-export function matchProductText(raw,products,{partial=false}={}){
+export function matchProductText(raw,products,{partial=false,allowStatement=false}={}){
   const text=normalize(raw),hits=[];
   let mentioned=false;
   for(const p of products||[]){
@@ -291,7 +291,7 @@ export function matchProductText(raw,products,{partial=false}={}){
       if(!accept)accept=result.score>=labelThreshold(label);
       if(!accept)continue;
       const matched=result.matched||label;
-      if(!hasIntent(text,result.index,matched,partial)){mentioned=true;continue;}
+      if(!allowStatement&&!hasIntent(text,result.index,matched,partial)){mentioned=true;continue;}
       const score=result.mode==='exact'?1:result.mode==='pinyin'?.97:result.score;
       if(!best||score>best.score)best={product:p,score,mode:result.mode,label,matched};
     }
