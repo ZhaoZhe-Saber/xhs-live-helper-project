@@ -461,7 +461,7 @@ async function audioStart(consent,providedStreamId,source='tab'){
         if(!streamId)await new Promise(resolve=>setTimeout(resolve,180));
       }
     }
-    if(!streamId)throw Error('Chrome 尚未授权大屏音频。面板不用关，请在大屏标签页点一次扩展图标，再回来点「开始监听」。');
+    if(!streamId)throw Error('Chrome 尚未授权大屏音频。请点面板里的「授权大屏」选择直播大屏；或在大屏标签页点一次扩展图标后重试。');
     if(!current())return;
     const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId,source});
     if(!current())return;
