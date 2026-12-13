@@ -170,6 +170,11 @@ async function captureScreen(tabId){
   }
   return null;
 }
+function chooseDesktopCapture(){
+  return new Promise(resolve=>{
+    try{chrome.desktopCapture.chooseDesktopMedia(['tab','audio'],id=>resolve(id||null));}catch{resolve(null);}
+  });
+}
 async function ensureAutoModel(){
   const setting=await chrome.storage.local.get('autoModel').catch(()=>({}));
   autoModel=setting.autoModel!==false;
@@ -219,6 +224,13 @@ $('listen').addEventListener('click',async()=>{
     streamId=await captureScreen(screenTab);
   }
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
+  if(!snapshot?.runtime?.listening)$('auth').hidden=false;
+});
+$('auth').addEventListener('click',async()=>{
+  const streamId=await chooseDesktopCapture();
+  if(!streamId){notify('未选择大屏标签页，监听未启动。',true);return;}
+  await act('watch-live',{sessionConsent:true,consent:true,streamId,source:'desktop'},'监听已启动。');
+  if(snapshot?.runtime?.listening)$('auth').hidden=true;
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{
