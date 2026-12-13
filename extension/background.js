@@ -760,14 +760,17 @@ chrome.runtime.onInstalled.addListener(()=>void init());
 // await anything before them, and do not switch tabs.
 chrome.action.onClicked.addListener(tab=>{
   if(tab?.id==null)return;
+  const screenUrl=/\/iframe\/live_screen\/operation/;
+  if(!state?.runtime?.listening&&screenUrl.test(tab.url||'')){
+    try{
+      const request=chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
+      void request.then(streamId=>rememberCapture(tab.id,streamId)).catch(()=>{});
+    }catch{}
+  }
   if(chrome.sidePanel?.open)void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});
   if(state?.runtime?.listening)return;
-  const screenUrl=/\/iframe\/live_screen\/operation/;
+  if(screenUrl.test(tab.url||''))return;
   void (async()=>{
-    if(screenUrl.test(tab.url||'')){
-      try{const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});await rememberCapture(tab.id,streamId);}catch{}
-      return;
-    }
     const tabs=await chrome.tabs.query({}).catch(()=>[]);
     const screen=tabs.find(item=>screenUrl.test(item.url||''));
     if(screen){
