@@ -170,11 +170,6 @@ async function captureScreen(tabId){
   }
   return null;
 }
-function chooseDesktopCapture(){
-  return new Promise(resolve=>{
-    try{chrome.desktopCapture.chooseDesktopMedia(['tab','audio'],id=>resolve(id||null));}catch{resolve(null);}
-  });
-}
 async function ensureAutoModel(){
   const setting=await chrome.storage.local.get('autoModel').catch(()=>({}));
   autoModel=setting.autoModel!==false;
@@ -218,24 +213,12 @@ $('listen').addEventListener('click',async()=>{
   }
   let streamId=null;
   if(capture){try{streamId=await capture;}catch{}}
-  let source='tab';
   if(!streamId&&screenTab!=null){
     const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
     if(active?.id!==screenTab)await chrome.tabs.update(screenTab,{active:true}).catch(()=>{});
     streamId=await captureScreen(screenTab);
   }
-  if(!streamId){
-    streamId=await chooseDesktopCapture();
-    if(streamId)source='desktop';
-  }
-  await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId,source}:{})},'监听已启动。');
-  if(!snapshot?.runtime?.listening)$('desktop-auth').hidden=false;
-});
-$('desktop-auth').addEventListener('click',async()=>{
-  const streamId=await chooseDesktopCapture();
-  if(!streamId){notify('未选择大屏标签页，监听未启动。',true);return;}
-  await act('watch-live',{sessionConsent:true,consent:true,streamId,source:'desktop'},'监听已启动。');
-  if(snapshot?.runtime?.listening)$('desktop-auth').hidden=true;
+  await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{
