@@ -54,6 +54,8 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   assert.equal(parseCommand('花甸藏珠',flower).type,'none');
   assert.equal(parseCommand('十九号链接',products).product.seq,19);
   assert.equal(parseCommand('一百零三号的',[{seq:103,id:'ring',name:'RORF蕾丝金环',mainAlias:'蕾丝金环',aliases:[]}]).product.seq,103);
+  assert.equal(parseCommand('万到浅翠心屿',[{seq:121,id:'jade',name:'RORF浅翠心屿',mainAlias:'浅翠心屿',aliases:[]}]).product.seq,121);
+  assert.equal(parseCommand('换套浅翠心屿',[{seq:121,id:'jade',name:'RORF浅翠心屿',mainAlias:'浅翠心屿',aliases:[]}]).product.seq,121);
   assert.equal(parseCommand('欢到花甸藏珠',flower).product.seq,18);
   assert.equal(parseCommand('环岛花店藏珠',flower).product.seq,18);
   assert.equal(parseCommand('缓到细语流苏',suffix).product.seq,19);

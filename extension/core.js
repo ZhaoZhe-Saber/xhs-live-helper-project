@@ -102,8 +102,8 @@ function switchOf(hit,text,products){
 }
 export function hasTriggerPhrase(raw){
   const s=normalize(raw);
-  for(let i=0;i+2<=s.length;i++)if(['huandao','kuandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))return true;
-  return /(?:换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛)/.test(s);
+  for(let i=0;i+2<=s.length;i++)if(['huandao','kuandao','huantao','wandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))return true;
+  return /(?:换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到)/.test(s);
 }
 export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const text=String(raw??''),s=normalize(text);
@@ -113,10 +113,10 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
   let trigger=null;
   for(let i=0;i+2<=s.length;i++){
-    if(['huandao','kuandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))trigger={index:i,length:2};
+    if(['huandao','kuandao','huantao','wandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))trigger={index:i,length:2};
   }
   if(!trigger){
-    const fallback=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛/g)].at(-1);
+    const fallback=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到/g)].at(-1);
     if(fallback)trigger={index:fallback.index,length:2};
   }
   let target='';
@@ -126,7 +126,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
     if(link)target=link[0];
     else{
       const tail=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,4})号的$/);
-      if(tail)target=`${tail[1]}号`;
+      if(tail&&[...s].length<=6)target=`${tail[1]}号`;
     }
   }
   if(!target)return {type:'none',reason:'no-trigger',text:s};

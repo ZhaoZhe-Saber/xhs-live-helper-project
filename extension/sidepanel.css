@@ -74,10 +74,10 @@ h1{font-size:14px;font-weight:650;letter-spacing:-.01em}
 
 .switch{position:relative;display:inline-flex;flex:none;cursor:pointer}
 .switch input{position:absolute;opacity:0;width:1px;height:1px}
-.switch span{display:block;width:40px;height:23px;border-radius:999px;background:#e6e6e9;transition:background .18s ease}
-.switch span:after{content:"";position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15);transition:transform .18s ease}
+.switch span{display:block;width:32px;height:18px;border-radius:999px;background:#f2e6e8;box-shadow:inset 0 0 0 1px rgba(122,75,80,.08);transition:background .2s ease,box-shadow .2s ease}
+.switch span:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15);transition:transform .18s ease}
 .switch input:checked+span{background:linear-gradient(135deg,#c79aa4,#a87580);box-shadow:inset 0 0 0 1px rgba(122,75,80,.16)}
-.switch input:checked+span:after{transform:translateX(14px)}
+.switch input:checked+span:after{transform:translateX(14px)}.switch:active span:after{transform:scale(.92)}
 .switch input:disabled+span{opacity:.4;cursor:not-allowed}
 
 .quick-actions{display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
