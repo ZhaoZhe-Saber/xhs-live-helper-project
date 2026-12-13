@@ -143,14 +143,15 @@ function renderRules(){
   }
 }
 function renderLogs(){
-  const logs=(snapshot.logs||[]).slice(0,20),wrap=$('logs');wrap.replaceChildren();
-  setText('log-count',logs.length?`最近 ${logs.length} 条`:'');
+  const logs=snapshot.logs||[],wrap=$('logs');wrap.replaceChildren();
+  setText('log-count',logs.length?`共 ${logs.length} 条`:'');
   if(!logs.length){wrap.append(Object.assign(document.createElement('p'),{className:'log-empty',textContent:'暂无操作记录。'}));return;}
   for(const item of logs){
     const line=document.createElement('div');line.className='log-line '+(item.level||'');
     const time=document.createElement('time');time.textContent=logFmt.format(new Date(item.at));
     const actor=document.createElement('span');actor.className='log-actor '+((item.actor==='manual'||(!item.actor&&/(?:中控已连接|本场已确认|本地识别已启动|本场已启用|已保存|已停止监听|已暂停重复弹卡|已恢复重复弹卡)/.test(item.text)))?'manual':'auto');actor.textContent=actor.classList.contains('manual')?'手动':'自动';
-    const text=document.createElement('span');text.textContent=item.text+(item.count>1?` ×${item.count}`:'');
+    const full=item.text+(item.count>1?` ×${item.count}`:'');
+    const text=document.createElement('span');text.className='log-text';text.textContent=full.length>76?full.slice(0,76)+'…':full;text.title=full;
     line.append(time,actor,text);wrap.append(line);
   }
 }
@@ -200,7 +201,14 @@ $('listen').addEventListener('click',async()=>{
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
     catch(error){notify(error.message,true);return;}
   }
-  await act('watch-live',{sessionConsent:true,consent:true},'监听已启动。');
+  const screenTab=snapshot?.runtime?.screenTab;
+  let streamId=null;
+  if(screenTab!=null){
+    const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
+    if(active?.id!==screenTab)await chrome.tabs.update(screenTab,{active:true}).catch(()=>{});
+    try{streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screenTab});}catch{}
+  }
+  await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{
