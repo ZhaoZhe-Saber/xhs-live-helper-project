@@ -229,6 +229,13 @@ $('listen').addEventListener('click',async()=>{
     if(streamId)source='desktop';
   }
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId,source}:{})},'监听已启动。');
+  if(!snapshot?.runtime?.listening)$('desktop-auth').hidden=false;
+});
+$('desktop-auth').addEventListener('click',async()=>{
+  const streamId=await chooseDesktopCapture();
+  if(!streamId){notify('未选择大屏标签页，监听未启动。',true);return;}
+  await act('watch-live',{sessionConsent:true,consent:true,streamId,source:'desktop'},'监听已启动。');
+  if(snapshot?.runtime?.listening)$('desktop-auth').hidden=true;
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{

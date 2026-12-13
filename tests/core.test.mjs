@@ -154,3 +154,5 @@ test('试运行商品任务不设置当前商品',async()=>{const q=new TaskQueu
 test('新口令取消当前任务但保留最新待办',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);let unlock;const work=q.pump(async(_,cancelled)=>{await new Promise(r=>unlock=r);assert.equal(cancelled(),true);return{ok:false,cancelled:true};});q.switchTo(products[1]);unlock();await work;assert.equal(q.pendingSwitch.id,'ear35');await q.pump(async t=>({ok:true,dry:true,seen:t.product.id}));assert.equal(q.current,null);});
 
 test('三号链接在长句中可命中',()=>assert.equal(parseCommand('那我想想看到三号链接三号链接是还没有讲完',[{seq:3,id:'three',name:'鸢尾水滴',mainAlias:'鸢尾水滴',aliases:[]}]).product.seq,3));
+
+test('看到八号链接可命中',()=>assert.equal(parseCommand('看到八号链接',[{seq:8,id:'eight',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).product.seq,8));
