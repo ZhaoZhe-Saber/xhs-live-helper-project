@@ -455,11 +455,13 @@ async function audioStart(consent,providedStreamId){
       return;
     }
     let streamId=providedStreamId||await takeCapture(tab.id);
-    try {
-      if(!streamId)streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
-    }catch{
-      throw Error('Chrome 尚未授权大屏音频。面板不用关，请在大屏标签页点一次扩展图标，再回来点「开始监听」。');
+    if(!streamId){
+      for(let i=0;i<6&&!streamId;i++){
+        try{streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});}catch{}
+        if(!streamId)await new Promise(resolve=>setTimeout(resolve,180));
+      }
     }
+    if(!streamId)throw Error('Chrome 尚未授权大屏音频。面板不用关，请在大屏标签页点一次扩展图标，再回来点「开始监听」。');
     if(!current())return;
     const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId});
     if(!current())return;

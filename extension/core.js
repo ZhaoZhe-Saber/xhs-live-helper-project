@@ -138,6 +138,20 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
     else{
       const tail=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,4})号的$/);
       if(tail&&[...s].length<=6)target=`${tail[1]}号`;
+      else{
+        const bare=s.replace(/(?:链接|款|的|这个|那个)$/,'');
+        if([...bare].length>=4&&[...bare].length<=8){
+          const hits=[];
+          for(const p of list){
+            for(const label of new Set(productLabels(p).map(normalize).filter(item=>item.length>=4))){
+              if(label===bare)hits.push({p,label,score:1,mode:'exact'});
+              else if([...label].length===[...bare].length&&pinyinSimilarity(bare,label)>=.95)hits.push({p,label,score:.95,mode:'pinyin'});
+            }
+          }
+          const unique=[...new Map(hits.map(x=>[x.p.id,x])).values()];
+          if(unique.length===1){const{id,seq,name}=unique[0].p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:unique[0].score,mode:'bare'};}
+        }
+      }
     }
   }
   if(!target)return {type:'none',reason:'no-trigger',text:s};

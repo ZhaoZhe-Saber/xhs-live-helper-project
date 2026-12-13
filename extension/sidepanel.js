@@ -163,6 +163,13 @@ async function refresh(){
   catch(error){setText('status','扩展未连接');setStatusDot('');notify(error.message,true);}
   finally{refreshing=false;}
 }
+async function captureScreen(tabId){
+  for(let i=0;i<8;i++){
+    try{return await chrome.tabCapture.getMediaStreamId({targetTabId:tabId});}catch{}
+    await new Promise(resolve=>setTimeout(resolve,160));
+  }
+  return null;
+}
 async function ensureAutoModel(){
   const setting=await chrome.storage.local.get('autoModel').catch(()=>({}));
   autoModel=setting.autoModel!==false;
@@ -196,17 +203,20 @@ $('bind').addEventListener('click',async()=>{
 });
 $('listen').addEventListener('click',async()=>{
   if(snapshot?.runtime?.listening){await act('unlisten',{},'已停止监听。');return;}
+  const screenTab=snapshot?.runtime?.screenTab;
+  let capture=null;
+  if(screenTab!=null){try{capture=chrome.tabCapture.getMediaStreamId({targetTabId:screenTab}).catch(()=>null);}catch{}}
   if(snapshot?.runtime?.model?.state!=='已下载'){
     notify('正在准备语音模型…');
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
     catch(error){notify(error.message,true);return;}
   }
-  const screenTab=snapshot?.runtime?.screenTab;
   let streamId=null;
-  if(screenTab!=null){
+  if(capture){try{streamId=await capture;}catch{}}
+  if(!streamId&&screenTab!=null){
     const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
     if(active?.id!==screenTab)await chrome.tabs.update(screenTab,{active:true}).catch(()=>{});
-    try{streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screenTab});}catch{}
+    streamId=await captureScreen(screenTab);
   }
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
 });
