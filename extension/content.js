@@ -196,7 +196,7 @@
     for(const doc of docs())heads.push(...[...doc.querySelectorAll('h2,h3,h4,div,span')].filter(e=>!e.childElementCount&&/^营销工具$/.test(label(e))&&visible(e)));
     const all=[];
     for(const doc of docs()){
-      const nodes=[...doc.querySelectorAll('button,[role="button"],a,[tabindex],div,span')].filter(e=>visible(e)&&/^直播抽奖$/.test(label(e)));
+      const nodes=[...doc.querySelectorAll('button,[role="button"],a,[tabindex],div,span')].filter(e=>visible(e)&&/^(直播抽奖|抽奖|直播抽奖工具)$/.test(label(e)));
       for(const node of nodes){
         const clickable=node.closest('button,[role="button"],a,[tabindex],[onclick],[class*="btn"],[class*="button"]')||(getComputedStyle(node).cursor==='pointer'?node:null);
         if(clickable&&!all.includes(clickable))all.push(clickable);
@@ -208,7 +208,7 @@
     const near=unique.filter(e=>heads.some(h=>h.ownerDocument===e.ownerDocument&&h.parentElement&&(h.parentElement===e.parentElement||h.parentElement.contains(e))));
     return near.length===1?near[0]:null;
   }
-  async function waitForLotteryPanel(timeout=7000){
+  async function waitForLotteryPanel(timeout=12000){
     const until=Date.now()+timeout;
     while(Date.now()<until){const panel=findLotteryPanel();if(panel)return panel;await sleep(150);}
     return findLotteryPanel();
@@ -220,8 +220,8 @@
     if(!launcher)return {opened:false,error:'未找到「直播抽奖」入口。请确认中控「营销工具」已加载。'};
     if(!hit(launcher)){try{launcher.scrollIntoView({block:'center',behavior:'instant'});}catch{}await sleep(150);}
     launcher.click();
-    const panel=await waitForLotteryPanel(7000);
-    return panel?{opened:true,panel,where:panel.where}:{opened:true,error:'已点击「直播抽奖」，但 7 秒内未读到抽奖窗口。若浏览器新开了标签页，本版本暂不会操作新标签页，请查看插件日志确认窗口位置。'};
+    const panel=await waitForLotteryPanel(12000);
+    return panel?{opened:true,panel,where:panel.where}:{opened:true,error:'已点击抽奖入口，但 12 秒内未读到抽奖窗口；已尝试新标签页接管。'};
   }
   async function closeLotteryPanel(){
     const found=findLotteryPanel();
