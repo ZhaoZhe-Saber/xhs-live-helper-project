@@ -105,6 +105,12 @@ export function hasTriggerPhrase(raw){
   for(let i=0;i+2<=s.length;i++)if(['huandao','kuandao','huantao','wandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))return true;
   return /(?:换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到)/.test(s);
 }
+export function triggerTarget(raw){
+  const s=normalize(raw);let at=-1;
+  for(let i=0;i+2<=s.length;i++)if(['huandao','kuandao','huantao','wandao'].includes(toPinyin(s.slice(i,i+2)).replace(/\s+/g,'')))at=i;
+  if(at<0){const m=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到/g)].at(-1);if(m)at=m.index;}
+  return at<0?'':s.slice(at+2).replace(/^[\s，,。！？!?、]+/,'');
+}
 export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const text=String(raw??''),s=normalize(text);
   if(!s)return {type:'none',reason:'no-action',text:s};
@@ -273,6 +279,23 @@ export function matchProductText(raw,products,{partial=false}={}){
   }
   hits.sort((a,b)=>b.score-a.score);
   if(!hits.length&&[...text].length<=8){
+    // ASR often drops the first syllable of a 4-character product name. First try
+    // an exact suffix (e.g. 次金环 -> 蕾丝金环) or a pinyin prefix (钻向 -> 钻镶),
+    // but only when that fragment identifies exactly one product.
+    const suffix=[...text].slice(-2).join('');
+    const suffixHits=[];
+    const prefixHits=[];
+    for(const p of products||[]){
+      if(!p?.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;
+      for(const label of new Set(productLabels(p).map(normalize).filter(item=>item.length>=2))){
+        if([...text].length>=2&&[...text].length<[...label].length&&label.endsWith(suffix))suffixHits.push({product:p,label});
+        if([...text].length>=2&&[...label].length>=[...text].length&&pinyinSimilarity(text,[...label].slice(0,[...text].length).join(''))>=.999)prefixHits.push({product:p,label});
+      }
+    }
+    const uniqueSuffix=[...new Map(suffixHits.map(x=>[x.product.id,x])).values()];
+    if(uniqueSuffix.length===1){const p=uniqueSuffix[0].product,{id,seq,name}=p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:.82,mode:'suffix'};}
+    const uniquePrefix=[...new Map(prefixHits.map(x=>[x.product.id,x])).values()];
+    if(uniquePrefix.length===1){const p=uniquePrefix[0].product,{id,seq,name}=p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:.8,mode:'prefix'};}
     // With only 100-200 products, an ASR token that missed the strict threshold
     // can still be corrected to the single nearest alias. Require both a usable
     // score and a margin over the runner-up so ordinary chatter cannot win.

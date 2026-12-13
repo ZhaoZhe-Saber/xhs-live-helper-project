@@ -1,9 +1,9 @@
-import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
@@ -379,9 +379,14 @@ async function voice(text,recognizedAt,partial=false){
   const permitKey=r.liveWrites?.productKey;
   if(!r.enabled||!r.listening)return;
   const hasTrigger=hasTriggerPhrase(text),short=[...normalize(text)].length<=10;
-  if(hasTrigger)triggerUntil=Date.now()+4000;
+  if(hasTrigger)triggerUntil=Date.now()+5000;
   const carry=!hasTrigger&&short&&Date.now()<triggerUntil;
-  const parseText=carry?`换到${text}`:text;
+  const triggerText=hasTrigger?triggerTarget(text):'';
+  let parseText=text;
+  if(!hasTrigger&&pendingTarget&&Date.now()-pendingTarget.at<6000&&short){
+    parseText=`换到${pendingTarget.text}${text}`;
+    pendingTarget=null;
+  }else if(carry)parseText=`换到${text}`;
   let cmd=parseCommand(parseText,r.products||[],{partial});
   if(cmd.type==='stop'){await shutdown('收到停止口令，全部操作及监听已停止。');return;}
   const request=++voiceRequest;
@@ -390,7 +395,8 @@ async function voice(text,recognizedAt,partial=false){
     if(!snapshot||request!==voiceRequest||version!==epoch||generation!==audioGeneration||!r.enabled||!r.listening)return;
     cmd=parseCommand(parseText,snapshot.products,{partial});
   }
-  if(cmd.type==='switch')triggerUntil=0;
+  if(cmd.type==='switch'){triggerUntil=0;pendingTarget=null;}
+  else if(cmd.type==='none'&&hasTrigger&&triggerText&&[...triggerText].length<=3&&[...triggerText].length>=1)pendingTarget={text:triggerText,at:Date.now()};
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
   r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),trigger:hasTrigger||carry,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
   if(cmd.type==='none'){
