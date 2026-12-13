@@ -6,7 +6,7 @@ for(const text of ['换到19号','换到十九号','换到银链','换到复古�
 for(const text of ['不要换到19号','换到19号或者35号','恢复弹性很好','先别暂停弹卡','今天19号天气不错','银链','十九号','切到复古银链'])test('不误触 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
 for(const text of ['换银链很好看','家人们看过来这款复古银链真的很好看','把复古银链换一下','这个银链换一下','这款银链给大家看一下'])test('无【换到】不触发 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
 for(const text of ['换到银链很好看','家人们看过来换到复古银链真的很好看','把换到复古银链换一下','这个换到银链换一下','换到这款银链给大家看一下'])test('连续【换到】可提取 '+text,()=>assert.equal(parseCommand(text,products).type,'switch'));
-for(const text of ['19号链接非常好看','这款复古耳环好看','主播说银链挺好看','这个项链搭配刚才的某某耳环很好看','看起来这款银链很好看'])test('长句纯陈述不触发 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
+for(const text of ['这款复古耳环好看','主播说银链挺好看','这个项链搭配刚才的某某耳环很好看','看起来这款银链很好看'])test('长句纯陈述不触发 '+text,()=>assert.equal(parseCommand(text,products).type,'none'));
 test('简称冲突阻断',()=>{const p=[...products,{seq:3,id:'another',name:'另一条链',aliases:['银链']}];assert.ok(productConflicts(p).length);assert.equal(parseCommand('换到银链',p).type,'none');});
 test('完整商品名',()=>assert.equal(parseCommand('换到RORF轻奢复古银色锁骨链',products).product.id,'silver19'));
 const mainAliasProducts=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',mainAlias:'菱花烬语',aliases:['复古银链']},{seq:35,id:'ear35',name:'复古耳环',mainAlias:'小雏菊',aliases:['耳环']}];
@@ -53,6 +53,7 @@ test('换到编号带后缀和近音简称都能命中',()=>{
   const flower=[{seq:18,id:'flower',name:'RORF花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}];
   assert.equal(parseCommand('花甸藏珠',flower).product.seq,18);
   assert.equal(parseCommand('十九号链接',products).product.seq,19);
+  assert.equal(parseCommand('那我想想看到三号链接三号链接是还没有讲完',[{seq:3,id:'three',name:'鸢尾水滴',mainAlias:'鸢尾水滴',aliases:[]}]).product.seq,3);
   const four=[{seq:4,id:'four',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}];
   assert.equal(parseCommand('社号链接',four).product.seq,4);
   assert.equal(parseCommand('四号链积',four).product.seq,4);
@@ -150,3 +151,5 @@ test('抽奖期间新商品不取消已持有的抽奖锁',async()=>{const q=new
 
 test('试运行商品任务不设置当前商品',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);await q.pump(async()=>({ok:true,dry:true}));assert.equal(q.current,null);});
 test('新口令取消当前任务但保留最新待办',async()=>{const q=new TaskQueue();q.start();q.switchTo(products[0]);let unlock;const work=q.pump(async(_,cancelled)=>{await new Promise(r=>unlock=r);assert.equal(cancelled(),true);return{ok:false,cancelled:true};});q.switchTo(products[1]);unlock();await work;assert.equal(q.pendingSwitch.id,'ear35');await q.pump(async t=>({ok:true,dry:true,seen:t.product.id}));assert.equal(q.current,null);});
+
+test('三号链接在长句中可命中',()=>assert.equal(parseCommand('那我想想看到三号链接三号链接是还没有讲完',[{seq:3,id:'three',name:'鸢尾水滴',mainAlias:'鸢尾水滴',aliases:[]}]).product.seq,3));

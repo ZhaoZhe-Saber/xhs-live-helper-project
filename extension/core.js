@@ -67,6 +67,7 @@ function controlCommand(s){
 // canonical digit before parsing, so 社号链接 -> 4号链接.
 const DIGIT_HOMOPHONES={零:'零',〇:'零',灵:'零',铃:'零',林:'零',临:'零',淋:'零',邻:'零',龄:'零',一:'一',衣:'一',依:'一',伊:'一',以:'一',乙:'一',意:'一',义:'一',已:'一',壹:'一',二:'二',儿:'二',耳:'二',尔:'二',而:'二',贰:'二',两:'二',三:'三',山:'三',伞:'三',散:'三',衫:'三',叁:'三',四:'四',似:'四',寺:'四',死:'四',私:'四',丝:'四',斯:'四',思:'四',饲:'四',肆:'四',祀:'四',巳:'四',社:'四',五:'五',午:'五',伍:'五',无:'五',舞:'五',屋:'五',武:'五',雾:'五',捂:'五',六:'六',流:'六',留:'六',刘:'六',陆:'六',柳:'六',七:'七',妻:'七',期:'七',起:'七',气:'七',其:'七',奇:'七',齐:'七',骑:'七',旗:'七',棋:'七',器:'七',启:'七',八:'八',巴:'八',爸:'八',吧:'八',拔:'八',霸:'八',扒:'八',芭:'八',疤:'八',九:'九',酒:'九',久:'九',就:'九',旧:'九',救:'九',舅:'九',究:'九',纠:'九',十:'十',时:'十',实:'十',食:'十',石:'十',是:'十',试:'十',市:'十',事:'十',拾:'十',世:'十',士:'十',示:'十',视:'十',百:'百',摆:'百',白:'百',佰:'百',千:'千',签:'千',迁:'千',钱:'千',浅:'千',欠:'千',牵:'千',谦:'千',万:'万',完:'万',晚:'万',湾:'万',丸:'万',婉:'万'};
 function homophoneDigits(s){return [...String(s??'')].map(c=>DIGIT_HOMOPHONES[c]||c).join('');}
+const NUM_CHARS='0-9零〇一二两三四五六七八九十百千'+Object.keys(DIGIT_HOMOPHONES).join('');
 function spokenNumbers(s,force=false){
   const digitChars='0-9零〇一二两三四五六七八九十百千'+Object.keys(DIGIT_HOMOPHONES).join('');
   const matches=[...s.matchAll(new RegExp(`([${digitChars}]{1,6})号`,'g'))];
@@ -133,7 +134,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   let target='';
   if(trigger)target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
   else{
-    const link=s.match(/^([^\s，。！？!?、,：:；;]{1,6})号(?:链接|链积|链继|链级|连接)$/);
+    const link=[...s.matchAll(new RegExp(`([${NUM_CHARS}]{1,6})号(?:链接|链积|链继|链级|连接)`,'g'))].at(-1);
     if(link)target=link[0];
     else{
       const tail=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,4})号的$/);

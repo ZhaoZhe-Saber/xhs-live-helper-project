@@ -428,7 +428,7 @@ async function setCardPaused(paused){
   await log(paused?'已暂停重复弹卡。':'已恢复重复弹卡。','info','manual');
   void saveRuntime();
 }
-async function audioStart(consent,providedStreamId){
+async function audioStart(consent,providedStreamId,source='tab'){
   const runtime=state.runtime;
   const generation=audioGeneration;
   if(runtime.listening)return;
@@ -454,7 +454,7 @@ async function audioStart(consent,providedStreamId){
       await stopAudio();
       return;
     }
-    let streamId=providedStreamId||await takeCapture(tab.id);
+    let streamId=providedStreamId||(source==='desktop'?null:await takeCapture(tab.id));
     if(!streamId){
       for(let i=0;i<6&&!streamId;i++){
         try{streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});}catch{}
@@ -463,7 +463,7 @@ async function audioStart(consent,providedStreamId){
     }
     if(!streamId)throw Error('Chrome 尚未授权大屏音频。面板不用关，请在大屏标签页点一次扩展图标，再回来点「开始监听」。');
     if(!current())return;
-    const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId});
+    const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId,source});
     if(!current())return;
     if(!result?.ok)throw Error(result?.message||'声音模块未响应，请重新打开插件再试。');
     runtime.listening=true;
@@ -522,7 +522,7 @@ async function dispatchAction(m){await init();switch(m.type){
   case 'watch-live':{
     if(!m.consent)throw Error('请确认佩戴耳机，并检查电脑播放声不会进入推流。');
     await verify(m.sessionConsent);
-    await audioStart(m.consent,m.streamId);
+    await audioStart(m.consent,m.streamId,m.source);
     break;
   }
   case 'enable-live':{
@@ -633,7 +633,7 @@ async function dispatchAction(m){await init();switch(m.type){
   }
   case 'lottery-check':{if(state.runtime.controlTab==null)throw Error('请先连接千帆中控。');const page=await snap(state.runtime.controlTab,false,true);if(!page)throw Error('中控页面未连接，请回到中控重新连接。');return {at:Date.now(),live:page.live,lottery:page.lottery,clicked:false};}
   case 'test':return parseCommand(m.text,state.runtime.products.map(p=>({...p,mainAlias:m.mainAliases?.[p.id]??p.mainAlias,aliases:m.aliases?.[p.id]||p.aliases})),{preview:true});
-  case 'listen':await audioStart(m.consent,m.streamId);break;
+  case 'listen':await audioStart(m.consent,m.streamId,m.source);break;
   case 'model':{
     if(state.runtime.listening||preparingModel)return;
     preparingModel=true;

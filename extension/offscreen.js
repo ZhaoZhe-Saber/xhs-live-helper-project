@@ -128,9 +128,9 @@ async function initWorker(){
     });
   }finally{initializing=false;}
 }
-async function start(id){if(active)throw Error('正在监听');const version=cancel;
+async function start(id,source='tab'){if(active)throw Error('正在监听');const version=cancel;
   let acquired;
-  try{acquired=await navigator.mediaDevices.getUserMedia({video:false,audio:{mandatory:{chromeMediaSource:'tab',chromeMediaSourceId:id}}});}
+  try{acquired=await navigator.mediaDevices.getUserMedia({video:false,audio:{mandatory:{chromeMediaSource:source,chromeMediaSourceId:id}}});}
   catch{throw Error('无法打开大屏音轨。请确认大屏正在播放，关闭其他正在捕获该标签页的工具后重试。');}
   if(version!==cancel){acquired.getTracks().forEach(t=>t.stop());throw Error('已取消');}
   stream=acquired;
@@ -159,5 +159,5 @@ async function start(id){if(active)throw Error('正在监听');const version=can
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{if(sender.id!==chrome.runtime.id||m?.to!=='offscreen')return;
   if(m.type==='stop'){void stop().then(()=>reply({ok:true}));return true;}
   if(m.type==='model'){void prepare();reply({ok:true,preparing:true});return;}
-  if(m.type==='start'){void start(m.streamId).then(reply,async e=>{await stop();reply({ok:false,message:e.message});});return true;}
+  if(m.type==='start'){void start(m.streamId,m.source||'tab').then(reply,async e=>{await stop();reply({ok:false,message:e.message});});return true;}
 });

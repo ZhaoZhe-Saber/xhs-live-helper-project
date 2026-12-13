@@ -256,11 +256,23 @@
     return out;
   }
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  async function ensureLotteryFilter(panel){
+    if(!panel)return false;
+    const candidates=[...panel.querySelectorAll('label,[role="radio"],.d-radio,button,span,div')].filter(visible);
+    const target=candidates.find(e=>/^过滤$/.test(clean(e))&&!/^不过滤$/.test(clean(e)));
+    if(!target)return false;
+    const input=target.querySelector('input[type="radio"]')||target.closest('label')?.querySelector('input[type="radio"]');
+    if(input?.checked)return true;
+    try{(target.closest('label,[role="radio"],.d-radio,button')||target).click();}catch{}
+    await sleep(120);
+    return true;
+  }
   async function lotteryDirect(m){
     const deadline=()=>!m.deadline||Date.now()<m.deadline;
     const panel=findLotteryPanel();
     if(!panel||!panel.button)return {ok:false,skipped:true,message:'新标签页未读到抽奖窗口或「确定发起」。'};
     if(!deadline())return {ok:false,skipped:true,message:'抽奖任务已超时。'};
+    await ensureLotteryFilter(panel.panel);
     const prepared=await prepareLotteryButton(panel.button);
     if(!prepared.ok)return {ok:false,skipped:true,message:prepared.reason};
     const button=panel.button;
@@ -318,6 +330,7 @@
         const fields=panel&&lotteryFields(panel.panel);
         if(m.config&&(!fields||await hash(fields)!==m.config||lotteryFields(panel.panel)!==fields)){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'千帆抽奖设置与启用时不同，本次未提交。请检查后重新启用。'};}
         if(!deadline()||!panel||!valid()){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};}
+        await ensureLotteryFilter(panel.panel);
         const prepared=await prepareLotteryButton(panel.button);
         if(!prepared.ok){
           if(openedByUs)await closeLotteryPanel();
