@@ -296,6 +296,20 @@ export function matchProductText(raw,products,{partial=false}={}){
     if(uniqueSuffix.length===1){const p=uniqueSuffix[0].product,{id,seq,name}=p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:.82,mode:'suffix'};}
     const uniquePrefix=[...new Map(prefixHits.map(x=>[x.product.id,x])).values()];
     if(uniquePrefix.length===1){const p=uniquePrefix[0].product,{id,seq,name}=p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:.8,mode:'prefix'};}
+    // ASR may replace a whole syllable but keep a distinctive two-character
+    // stem (e.g. 难幸运气 -> 圣诞幸运星). Only accept when that stem is unique.
+    if([...text].length>=3){
+      const pairs=new Set();const chars=[...text];for(let i=0;i+2<=chars.length;i++)pairs.add(chars.slice(i,i+2).join(''));
+      const keywordHits=[];
+      for(const p of products||[]){
+        if(!p?.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;
+        for(const label of new Set([p.mainAlias,...(p.aliases||[])].map(normalize).filter(item=>item.length>=3))){
+          if([...pairs].some(pair=>label.includes(pair)))keywordHits.push({product:p,label});
+        }
+      }
+      const uniqueKeywords=[...new Map(keywordHits.map(x=>[x.product.id,x])).values()];
+      if(uniqueKeywords.length===1){const p=uniqueKeywords[0].product,{id,seq,name}=p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:.78,mode:'keyword'};}
+    }
     // With only 100-200 products, an ASR token that missed the strict threshold
     // can still be corrected to the single nearest alias. Require both a usable
     // score and a margin over the runner-up so ordinary chatter cannot win.
