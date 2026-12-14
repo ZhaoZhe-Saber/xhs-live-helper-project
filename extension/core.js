@@ -6,7 +6,7 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 // Every speakable label of one product: full name, the single "main" alias and
 // the extra aliases. Keeping this in one place stops parse/match/conflict
 // checks from silently drifting apart (mainAlias used to be ignored).
-const ASR_ALIASES={23:['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],47:['不丁小熊','布丁小熊'],50:['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],51:['刘金','流金','鎏金'],74:['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],103:['长斯','長斯','雷丝','蕾思'],122:['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
+const ASR_ALIASES={4:['新最之纹','星最之纹','新坠织纹','星坠之纹','新最织纹','星最织纹','星坠织文','新最之文'],23:['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],47:['不丁小熊','布丁小熊'],50:['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],51:['刘金','流金','鎏金'],74:['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],103:['长斯','長斯','雷丝','蕾思'],122:['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
 const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
@@ -155,6 +155,16 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
           const unique=[...new Map(hits.map(x=>[x.p.id,x])).values()];
           if(unique.length===1){const{id,seq,name}=unique[0].p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:unique[0].score,mode:'bare'};}
         }
+        const aliasHits=[];
+        for(const p of list)for(const alias of ASR_ALIASES[p.seq]||[]){
+          const idx=s.indexOf(alias);
+          if(idx<0)continue;
+          const before=s.slice(Math.max(0,idx-8),idx);
+          if(/(?:什么|哪个|哪一|是不是|有没有|不是|不要|不想|别|还是)$/.test(before))continue;
+          aliasHits.push(p);
+        }
+        const aliases=[...new Map(aliasHits.map(p=>[p.id,p])).values()];
+        if(aliases.length===1){const{id,seq,name}=aliases[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
       }
     }
   }

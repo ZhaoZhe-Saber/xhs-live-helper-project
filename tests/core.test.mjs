@@ -165,11 +165,11 @@ test('金丝蝴蝶结缺字裸简称命中',()=>assert.equal(parseCommand('金�
 
 test('蕾丝金环ASR别名长斯命中',()=>assert.equal(parseCommand('换到長斯',[{seq:103,id:'ring',name:'RORF·蕾丝金环',mainAlias:'蕾丝金环',aliases:[]}]).product.seq,103));
 
-test('焦糖心屿无触发词长句不自动跳转',()=>assert.equal(parseCommand('然后我们的这个交堂私语哈他搭起来也比较的特别一些些它',[{seq:74,id:'caramel',name:'RORF·焦糖心屿',mainAlias:'焦糖心屿',aliases:[]}]).type,'none'));
+test('焦糖心屿无触发词长句ASR别名命中',()=>assert.equal(parseCommand('然后我们的这个交堂私语哈他搭起来也比较的特别一些些它',[{seq:74,id:'caramel',name:'RORF·焦糖心屿',mainAlias:'焦糖心屿',aliases:[]}]).product.seq,74));
 
 test('橙汁鸢纹ASR别名之冤姾命中',()=>assert.equal(parseCommand('你们这个如果要打点耳是不是我给你们换几个简单点单换到之冤姾',[{seq:50,id:'orange',name:'RORF·橙汁鸢纹',mainAlias:'橙汁鸢纹',aliases:[]}]).product.seq,50));
 
-test('双珠旧叙无触发词长句不自动跳转',()=>assert.equal(parseCommand('那这个就是上海水于那种比较的温柔然后带',[{seq:122,id:'pearl',name:'RORF·双珠旧叙',mainAlias:'双珠旧叙',aliases:[]}]).type,'none'));
+test('双珠旧叙无触发词长句ASR别名命中',()=>assert.equal(parseCommand('那这个就是上海水于那种比较的温柔然后带',[{seq:122,id:'pearl',name:'RORF·双珠旧叙',mainAlias:'双珠旧叙',aliases:[]}]).product.seq,122));
 
 test('鎏金四叶ASR别名刘金命中',()=>assert.equal(parseCommand('换到刘金',[{seq:51,id:'gold',name:'RORF·鎏金四叶',mainAlias:'鎏金四叶',aliases:[]}]).product.seq,51));
 
@@ -180,3 +180,6 @@ test('什么六号链接不触发',()=>assert.equal(parseCommand('还是配我�
 test('看到八号链接仍命中',()=>assert.equal(parseCommand('看到八号链接',[{seq:8,id:'x8',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).product.seq,8));
 
 test('焦糖闪钻ASR别名焦糖闪转命中',()=>assert.equal(parseCommand('换到焦糖闪转',[{seq:23,id:'x23',name:'RORF·焦糖闪钻',mainAlias:'焦糖闪钻',aliases:[]}]).product.seq,23));
+
+test('星坠织纹无触发词长句ASR别名新最之纹命中',()=>assert.equal(parseCommand('是我们的新最之纹', [{seq:4,id:'star',name:'RORF·星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).product.seq,4));
+test('什么新最之纹疑问上下文不触发',()=>assert.equal(parseCommand('什么新最之纹',[{seq:4,id:'star',name:'RORF·星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).type,'none'));
