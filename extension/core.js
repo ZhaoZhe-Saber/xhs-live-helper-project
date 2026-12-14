@@ -6,7 +6,7 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 // Every speakable label of one product: full name, the single "main" alias and
 // the extra aliases. Keeping this in one place stops parse/match/conflict
 // checks from silently drifting apart (mainAlias used to be ignored).
-const ASR_ALIASES={74:['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],103:['长斯','長斯','雷丝','蕾思']};
+const ASR_ALIASES={47:['不丁小熊','布丁小熊'],50:['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],74:['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],103:['长斯','長斯','雷丝','蕾思']};
 const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[]),...(ASR_ALIASES[p.seq]||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
@@ -162,6 +162,10 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
     }
   }
   if(!target)return {type:'none',reason:'no-trigger',text:s};
+  const directAliases=[];
+  for(const p of list)for(const alias of ASR_ALIASES[p.seq]||[])if(target.includes(alias))directAliases.push(p);
+  const uniqueDirect=[...new Map(directAliases.map(p=>[p.id,p])).values()];
+  if(uniqueDirect.length===1){const{id,seq,name}=uniqueDirect[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};
   const rawExact=exactMatches(target,list),exact=rawExact;
