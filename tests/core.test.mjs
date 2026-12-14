@@ -175,3 +175,8 @@ test('鎏金四叶ASR别名刘金命中',()=>assert.equal(parseCommand('换到�
 
 test('换到上海水于仍命中双珠旧叙',()=>assert.equal(parseCommand('换到上海水于',[{seq:122,id:'pearl',name:'RORF·双珠旧叙',mainAlias:'双珠旧叙',aliases:[]}]).product.seq,122));
 test('换到交堂私语仍命中焦糖心屿',()=>assert.equal(parseCommand('换到交堂私语',[{seq:74,id:'caramel',name:'RORF·焦糖心屿',mainAlias:'焦糖心屿',aliases:[]}]).product.seq,74));
+
+test('什么六号链接不触发',()=>assert.equal(parseCommand('还是配我们的这个什么六号链接',[{seq:6,id:'x6',name:'暮时微光',mainAlias:'暮时微光',aliases:[]}]).type,'none'));
+test('看到八号链接仍命中',()=>assert.equal(parseCommand('看到八号链接',[{seq:8,id:'x8',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).product.seq,8));
+
+test('焦糖闪钻ASR别名焦糖闪转命中',()=>assert.equal(parseCommand('换到焦糖闪转',[{seq:23,id:'x23',name:'RORF·焦糖闪钻',mainAlias:'焦糖闪钻',aliases:[]}]).product.seq,23));

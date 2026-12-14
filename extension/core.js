@@ -6,7 +6,7 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 // Every speakable label of one product: full name, the single "main" alias and
 // the extra aliases. Keeping this in one place stops parse/match/conflict
 // checks from silently drifting apart (mainAlias used to be ignored).
-const ASR_ALIASES={47:['不丁小熊','布丁小熊'],50:['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],51:['刘金','流金','鎏金'],74:['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],103:['长斯','長斯','雷丝','蕾思'],122:['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
+const ASR_ALIASES={23:['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],47:['不丁小熊','布丁小熊'],50:['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],51:['刘金','流金','鎏金'],74:['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],103:['长斯','長斯','雷丝','蕾思'],122:['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
 const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
@@ -136,7 +136,8 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   if(trigger)target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
   else{
     const link=[...s.matchAll(new RegExp(`([${NUM_CHARS}]{1,6})号(?:链接|链积|链继|链级|连接|节价|价格|节)`,'g'))].at(-1);
-    if(link)target=link[0];
+    const before=link?s.slice(0,link.index):'';
+    if(link&&!/(?:什么|哪个|哪一|是不是|有没有)$/.test(before))target=link[0];
     else{
       const tail=s.match(/([0-9零〇一二两三四五六七八九十百千]{1,4})号的$/);
       if(tail&&[...s].length<=6)target=`${tail[1]}号`;
