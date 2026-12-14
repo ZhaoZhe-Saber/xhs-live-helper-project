@@ -185,3 +185,4 @@ test('星坠织纹无触发词长句ASR别名新最之纹命中',()=>assert.equa
 test('什么新最之纹疑问上下文不触发',()=>assert.equal(parseCommand('什么新最之纹',[{seq:4,id:'star',name:'RORF·星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).type,'none'));
 
 test('ASR别名按商品名而非序号',()=>assert.equal(parseCommand('换到上海水于',[{seq:999,id:'pearl',name:'双珠旧叙',mainAlias:'双珠旧叙',aliases:[]}]).product.seq,999));
+

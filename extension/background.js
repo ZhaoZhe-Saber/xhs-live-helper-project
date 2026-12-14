@@ -763,7 +763,7 @@ chrome.runtime.onConnect.addListener(port=>{
 });
 chrome.tabs.onRemoved.addListener(id=>{if(id===state?.runtime.controlTab||id===state?.runtime.screenTab)void shutdown('千帆或音源页面已关闭，全部任务已停止。');});
 chrome.tabs.onActivated.addListener(()=>{if(state?.runtime.enabled)void tick();});
-chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==='loading'||change.url)&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面导航或刷新，本场授权已取消。');});
+chrome.tabs.onUpdated.addListener((id,change)=>{if(change.status==='loading'&&(id===state?.runtime.controlTab||id===state?.runtime.screenTab))void shutdown('页面刷新，本场授权已取消。');});
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());
 // Both calls must be made synchronously in the action click gesture. Do not
