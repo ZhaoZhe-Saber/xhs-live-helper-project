@@ -196,7 +196,7 @@
     for(const doc of docs())heads.push(...[...doc.querySelectorAll('h2,h3,h4,div,span')].filter(e=>!e.childElementCount&&/^营销工具$/.test(label(e))&&visible(e)));
     const all=[];
     for(const doc of docs()){
-      const nodes=[...doc.querySelectorAll('button,[role="button"],a,[tabindex],div,span')].filter(e=>visible(e)&&/^(直播抽奖|抽奖|直播抽奖工具)$/.test(label(e)));
+      const nodes=[...doc.querySelectorAll('button,[role="button"],a,[tabindex],div,span')].filter(e=>visible(e)&&/^直播抽奖$/.test(label(e)));
       for(const node of nodes){
         const clickable=node.closest('button,[role="button"],a,[tabindex],[onclick],[class*="btn"],[class*="button"]')||(getComputedStyle(node).cursor==='pointer'?node:null)||node;
         if(clickable&&!all.includes(clickable))all.push(clickable);
