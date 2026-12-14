@@ -164,3 +164,5 @@ test('焦糖心屿缺字拼音子序列命中',()=>assert.equal(parseCommand('�
 test('金丝蝴蝶结缺字裸简称命中',()=>assert.equal(parseCommand('金丝蝴蝶',[{seq:53,id:'bow',name:'RORF·金丝蝴蝶结',mainAlias:'金丝蝴蝶结',aliases:[]}]).product.seq,53));
 
 test('蕾丝金环ASR别名长斯命中',()=>assert.equal(parseCommand('换到長斯',[{seq:103,id:'ring',name:'RORF·蕾丝金环',mainAlias:'蕾丝金环',aliases:[]}]).product.seq,103));
+
+test('焦糖心屿无触发词长句ASR别名命中',()=>assert.equal(parseCommand('然后我们的这个交堂私语哈他搭起来也比较的特别一些些它',[{seq:74,id:'caramel',name:'RORF·焦糖心屿',mainAlias:'焦糖心屿',aliases:[]}]).product.seq,74));

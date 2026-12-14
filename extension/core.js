@@ -6,7 +6,7 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 // Every speakable label of one product: full name, the single "main" alias and
 // the extra aliases. Keeping this in one place stops parse/match/conflict
 // checks from silently drifting apart (mainAlias used to be ignored).
-const ASR_ALIASES={103:['长斯','長斯','雷丝','蕾思']};
+const ASR_ALIASES={74:['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],103:['长斯','長斯','雷丝','蕾思']};
 const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[]),...(ASR_ALIASES[p.seq]||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
@@ -154,6 +154,10 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
           const unique=[...new Map(hits.map(x=>[x.p.id,x])).values()];
           if(unique.length===1){const{id,seq,name}=unique[0].p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:unique[0].score,mode:'bare'};}
         }
+        const aliasHits=[];
+        for(const p of list)for(const alias of ASR_ALIASES[p.seq]||[])if(s.includes(alias))aliasHits.push(p);
+        const aliases=[...new Map(aliasHits.map(p=>[p.id,p])).values()];
+        if(aliases.length===1){const{id,seq,name}=aliases[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
       }
     }
   }
