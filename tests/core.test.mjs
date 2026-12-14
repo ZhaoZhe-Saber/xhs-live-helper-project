@@ -168,3 +168,5 @@ test('蕾丝金环ASR别名长斯命中',()=>assert.equal(parseCommand('换到�
 test('焦糖心屿无触发词长句ASR别名命中',()=>assert.equal(parseCommand('然后我们的这个交堂私语哈他搭起来也比较的特别一些些它',[{seq:74,id:'caramel',name:'RORF·焦糖心屿',mainAlias:'焦糖心屿',aliases:[]}]).product.seq,74));
 
 test('橙汁鸢纹ASR别名之冤姾命中',()=>assert.equal(parseCommand('你们这个如果要打点耳是不是我给你们换几个简单点单换到之冤姾',[{seq:50,id:'orange',name:'RORF·橙汁鸢纹',mainAlias:'橙汁鸢纹',aliases:[]}]).product.seq,50));
+
+test('双珠旧叙长句ASR别名上海水于命中',()=>assert.equal(parseCommand('那这个就是上海水于那种比较的温柔然后带',[{seq:122,id:'pearl',name:'RORF·双珠旧叙',mainAlias:'双珠旧叙',aliases:[]}]).product.seq,122));
