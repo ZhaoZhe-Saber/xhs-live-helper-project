@@ -147,6 +147,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
             for(const label of new Set(productLabels(p).map(normalize).filter(item=>item.length>=4))){
               if(label===bare)hits.push({p,label,score:1,mode:'exact'});
               else if([...label].length===[...bare].length&&pinyinSimilarity(bare,label)>=.95)hits.push({p,label,score:.95,mode:'pinyin'});
+              else if([...label].length>[...bare].length&&pinyinSubsequenceScore(bare,label)>=.86)hits.push({p,label,score:.86,mode:'subsequence'});
             }
           }
           const unique=[...new Map(hits.map(x=>[x.p.id,x])).values()];
