@@ -158,3 +158,5 @@ test('三号链接在长句中可命中',()=>assert.equal(parseCommand('那我�
 test('看到八号链接可命中',()=>assert.equal(parseCommand('看到八号链接',[{seq:8,id:'eight',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}]).product.seq,8));
 
 test('八十四号节价可命中',()=>assert.equal(parseCommand('这个是我们的八十四号节价格是二十九块八',[{seq:84,id:'x84',name:'珠光鎏韵',mainAlias:'珠光鎏韵',aliases:[]}]).product.seq,84));
+
+test('焦糖心屿缺字拼音子序列命中',()=>assert.equal(parseCommand('换道交新域还有一对这个跟我们的花花是很相似的',[{seq:74,id:'caramel',name:'RORF·焦糖心屿',mainAlias:'焦糖心屿',aliases:[]}]).product.seq,74));

@@ -1,5 +1,5 @@
 // Pure domain logic; never talks to Chrome or clicks a page.
-import {pinyinSimilarity,sameCharacterCount,toPinyin} from './pinyin.js';
+import {pinyinSimilarity,sameCharacterCount,toPinyin,readingsOf} from './pinyin.js';
 export {toPinyin};
 export const TZ='Asia/Shanghai';
 export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s，。！？、；：,.!?;:"'“”‘’（）()]/g,'');
@@ -266,6 +266,20 @@ function labelThreshold(label){
   const errors=len<=2?0:len===3?1:len===4?1:2;
   return Math.max(.62,1-(errors+.18)/len);
 }
+function pinyinSubsequenceScore(text,label){
+  const a=[...String(text??'')],b=[...String(label??'')];
+  if(a.length<3||a.length>=b.length)return 0;
+  let j=0,matched=0;
+  for(const ch of a){
+    const ar=readingsOf(ch)||[ch];
+    while(j<b.length){
+      const br=readingsOf(b[j])||[b[j]];
+      if(ch===b[j]||ar.some(x=>br.includes(x))){j++;matched++;break;}
+      j++;
+    }
+  }
+  return matched===a.length?.86:0;
+}
 function bestLabelMatch(text,label){
   if(text.includes(label))return {score:1,mode:'exact',matched:label,same:label.length,index:text.indexOf(label)};
   const chars=[...text],len=[...label].length;
@@ -273,8 +287,9 @@ function bestLabelMatch(text,label){
   const min=Math.max(1,len-2),max=Math.min(chars.length,len+2);
   for(let n=min;n<=max;n++)for(let i=0;i+n<=chars.length;i++){
     const window=chars.slice(i,i+n).join('');
-    const score=pinyinSimilarity(window,label);
-    if(score>best.score)best={score,mode:score>=.999?'pinyin':'near',matched:window,same:sameCharacterCount(window,label),index:i};
+    const sub=pinyinSubsequenceScore(window,label);
+    const score=Math.max(pinyinSimilarity(window,label),sub);
+    if(score>best.score)best={score,mode:sub>pinyinSimilarity(window,label)?'subsequence':(score>=.999?'pinyin':'near'),matched:window,same:sameCharacterCount(window,label),index:i};
   }
   return best;
 }
