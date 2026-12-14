@@ -198,7 +198,7 @@
     for(const doc of docs()){
       const nodes=[...doc.querySelectorAll('button,[role="button"],a,[tabindex],div,span')].filter(e=>visible(e)&&/^(直播抽奖|抽奖|直播抽奖工具)$/.test(label(e)));
       for(const node of nodes){
-        const clickable=node.closest('button,[role="button"],a,[tabindex],[onclick],[class*="btn"],[class*="button"]')||(getComputedStyle(node).cursor==='pointer'?node:null);
+        const clickable=node.closest('button,[role="button"],a,[tabindex],[onclick],[class*="btn"],[class*="button"]')||(getComputedStyle(node).cursor==='pointer'?node:null)||node;
         if(clickable&&!all.includes(clickable))all.push(clickable);
       }
     }

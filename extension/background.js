@@ -250,7 +250,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   const trial=task.kind==='switch'&&r.productTrial;
   const permit=r.liveWrites;
   const liveProduct=Boolean(r.listening&&permit?.session===s.id&&permit.products&&task.product?.permitKey===permit.productKey);
-  const liveLottery=Boolean(permit?.session===s.id&&permit.lottery&&task.job?.permitKey===permit.lotteryKey);
+  const liveLottery=Boolean(permit?.session===s.id&&permit.lottery);
   const allowProduct=liveProduct||Boolean(trial&&r.listening&&trial.session===s.id&&trial.id===task.product.id&&trial.seq===task.product.seq&&task.product.trialKey===trial.key&&Date.now()<trial.until);
   const audioVersion=audioGeneration;
   if(trial&&allowProduct)r.productTrial=null;
@@ -270,7 +270,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
       entry.status='dispatched';await save();if(cancelled())return{ok:false};
       const beforeTabs=new Set((await chrome.tabs.query({})).map(t=>t.id));
-      let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery&&r.liveWrites?.lotteryKey===permit.lotteryKey,openIfClosed:liveLottery,deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
+      let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
       if(liveLottery&&res&&!res.ok&&!res.uncertain&&!res.dry){const direct=await lotteryNewTab(beforeTabs,entry);if(direct)res=direct;}
       entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
       if(!res||res.uncertain){await log('抽奖结果不明：只停止本次抽奖，语音和弹卡继续；请人工检查，程序不重试。','warn');return res;}
