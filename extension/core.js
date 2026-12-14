@@ -6,7 +6,8 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 // Every speakable label of one product: full name, the single "main" alias and
 // the extra aliases. Keeping this in one place stops parse/match/conflict
 // checks from silently drifting apart (mainAlias used to be ignored).
-const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[])].filter(Boolean);
+const ASR_ALIASES={103:['长斯','長斯','雷丝','蕾思']};
+const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[]),...(ASR_ALIASES[p.seq]||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
   if(!/^[零〇一二两三四五六七八九十百千]+$/.test(s))return null;
