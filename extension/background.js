@@ -3,7 +3,7 @@ import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
@@ -347,13 +347,14 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
   state.runtime.control=control;state.runtime.screen=screen;
   const error=gate(state.binding,state.runtime.session,control,screen);
   if(error){
+    if(/直播场次发生变化/.test(error)){if(!sessionSince)sessionSince=Date.now();if(Date.now()-sessionSince<8000)return;}
     if(/页面连接已中断或超时/.test(error)){
       if(!disconnectSince)disconnectSince=Date.now();
       if(Date.now()-disconnectSince<15000)return;
     }
     await shutdown(error);return;
   }
-  disconnectSince=0;
+  disconnectSince=0;sessionSince=0;
   void adoptManualExplain();
   for(const slot of clock?.due(state.rules,Date.now())||[]){const key=state.binding.account+':'+slot.slot;if(state.ledger[key])continue;
     const record={key,at:slot.at,observedAt:Date.now(),status:slot.missed?'missed':'claimed',ruleId:slot.ruleId};state.ledger[key]=record;await save();
@@ -368,7 +369,6 @@ async function voiceControl(force=false){
   if(!force&&voiceSnapshot&&Date.now()-voiceSnapshotAt<2000)return voiceSnapshot;
   const control=await snap(r.controlTab,true);
   if(!control||control.boot!==r.session?.controlBoot||control.account!==r.session?.account||control.live!=='live'||control.startLabel!==r.session?.startLabel){
-    await shutdown('中控页面或直播场次已变化，请重新确认本场。');
     return null;
   }
   const snapshot={control,products:updateProducts(control),at:Date.now()};

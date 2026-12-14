@@ -267,7 +267,7 @@ try{
    assert.equal(r.ok,true,r.message);assert.equal(r.data.lottery.ready,true,r.data.lottery.reason);assert.equal(r.data.lottery.location,'iframe');assert.equal(r.data.clicked,false);
    await control.locator('#lottery-frame').evaluate(e=>e.remove());
  });
- await test('live end clears automation and session on next heartbeat',async()=>{await control.locator('#liveText').evaluate(e=>e.textContent='直播已结束');await popup.waitForTimeout(2400);const r=await message('state');assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.runtime.session,null);});
+ await test('live end clears automation and session on next heartbeat',async()=>{await control.locator('#liveText').evaluate(e=>e.textContent='直播已结束');await popup.waitForTimeout(11000);const r=await message('state');assert.equal(r.data.runtime.enabled,false);assert.equal(r.data.runtime.session,null);});
  await test('start while offline is denied and global STOP stays stopped',async()=>{const r=await message('start');assert.equal(r.ok,false);await message('stop');assert.equal((await message('state')).data.runtime.enabled,false);});
  await test('saved aliases and schedules survive a side panel reopen',async()=>{await popup.reload();await foreground(popup);await popup.waitForFunction(()=>globalThis.__SIDEPANEL_READY__===true);const s=(await message('state')).data;assert.deepEqual(s.aliases.abcdef000019,['银链']);assert.equal(s.rules[0].time,'18:37');});
  await test('saved aliases, schedules and test preview survive side panel reload',async()=>{
