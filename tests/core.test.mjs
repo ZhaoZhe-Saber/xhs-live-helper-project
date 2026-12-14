@@ -186,3 +186,6 @@ test('什么新最之纹疑问上下文不触发',()=>assert.equal(parseCommand(
 
 test('ASR别名按商品名而非序号',()=>assert.equal(parseCommand('换到上海水于',[{seq:999,id:'pearl',name:'双珠旧叙',mainAlias:'双珠旧叙',aliases:[]}]).product.seq,999));
 
+
+test('浮雕花盘无触发词长句ASR近音命中',()=>assert.equal(parseCommand('好然后这个的话我们的浮电花盘稍',[{seq:9,id:'x9',name:'RORF·浮雕花盘',mainAlias:'浮雕花盘',aliases:[]}]).product.seq,9));
+test('什么浮电花盘疑问上下文不触发',()=>assert.equal(parseCommand('什么浮电花盘',[{seq:9,id:'x9',name:'RORF·浮雕花盘',mainAlias:'浮雕花盘',aliases:[]}]).type,'none'));

@@ -6,7 +6,7 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 // Every speakable label of one product: full name, the single "main" alias and
 // the extra aliases. Keeping this in one place stops parse/match/conflict
 // checks from silently drifting apart (mainAlias used to be ignored).
-const ASR_ALIASES={'星坠织纹':['新最之纹','星最之纹','新坠织纹','星坠之纹','新最织纹','星最织纹','星坠织文','新最之文'],'焦糖闪钻':['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],'布丁小熊':['不丁小熊','布丁小熊'],'橙汁鸢纹':['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],'鎏金四叶':['刘金','流金','鎏金'],'焦糖心屿':['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],'蕾丝金环':['长斯','長斯','雷丝','蕾思'],'双珠旧叙':['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
+const ASR_ALIASES={'星坠织纹':['新最之纹','星最之纹','新坠织纹','星坠之纹','新最织纹','星最织纹','星坠织文','新最之文'],'浮雕花盘':['浮电花盘','浮点花盘','浮店花盘','福电花盘'],'焦糖闪钻':['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],'布丁小熊':['不丁小熊','布丁小熊'],'橙汁鸢纹':['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],'鎏金四叶':['刘金','流金','鎏金'],'焦糖心屿':['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],'蕾丝金环':['长斯','長斯','雷丝','蕾思'],'双珠旧叙':['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
 const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
@@ -161,10 +161,20 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
           if(idx<0)continue;
           const before=s.slice(Math.max(0,idx-8),idx);
           if(/(?:什么|哪个|哪一|是不是|有没有|不是|不要|不想|别|还是)$/.test(before))continue;
-          aliasHits.push(p);
+          aliasHits.push({p,score:1,mode:'asr-alias'});
         }
-        const aliases=[...new Map(aliasHits.map(p=>[p.id,p])).values()];
-        if(aliases.length===1){const{id,seq,name}=aliases[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
+        for(const p of list){
+          const label=p.mainAlias;
+          if(!label||[...label].length<4)continue;
+          const best=bestLabelMatch(s,label);
+          if(best.score>=.90&&best.score<.999&&best.index>=0){
+            const before=s.slice(Math.max(0,best.index-8),best.index);
+            if(/(?:什么|哪个|哪一|是不是|有没有|不是|不要|不想|别|还是)$/.test(before))continue;
+            aliasHits.push({p,score:best.score,mode:'near'});
+          }
+        }
+        const aliases=[...new Map(aliasHits.map(x=>[x.p.id,x])).values()];
+        if(aliases.length===1){const{id,seq,name}=aliases[0].p;if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:aliases[0].score,mode:aliases[0].mode};}
       }
     }
   }

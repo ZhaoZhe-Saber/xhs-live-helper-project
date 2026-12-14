@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "千帆助手",
   "short_name": "千帆助手",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "minimum_chrome_version": "116",
   "description": "单账号直播中控。默认只试运行；本地语音、可编辑排期、身份门控及一键停止。",
   "permissions": [
