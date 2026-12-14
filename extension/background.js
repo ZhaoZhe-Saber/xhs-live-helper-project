@@ -3,7 +3,7 @@ import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
@@ -463,10 +463,12 @@ async function audioStart(consent,providedStreamId,source='tab'){
     }
     if(!streamId)throw Error('Chrome 尚未授权大屏音频。请在大屏标签页点一次扩展图标后重试；面板不用关闭。');
     if(!current())return;
+    lastAudio={streamId,source};
     const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId,source});
     if(!current())return;
     if(!result?.ok)throw Error(result?.message||'声音模块未响应，请重新打开插件再试。');
     runtime.listening=true;
+    audioRetryAt=0;
     runtime.audioPhase=null;
     runtime.model={state:'已下载'};
     await chrome.storage.local.set({modelPrepared:true}).catch(()=>{});
@@ -723,7 +725,15 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     }
     if(m.type==='audio-error'){
       if(preparingModel&&state)state.runtime.model={state:'准备失败',message:String(m.message||'语音模块异常').slice(0,120)};
-      void init().then(async()=>{await stopAudio();await log(m.message||'音源中断，请检查大屏后重新监听。','warn');});
+      const retry=lastAudio;
+      void init().then(async()=>{
+        await stopAudio();
+        await log(m.message||'音源中断，请检查大屏后重新监听。','warn');
+        if(retry&&state.runtime.enabled&&Date.now()-audioRetryAt>8000){
+          audioRetryAt=Date.now();
+          setTimeout(()=>{void audioStart(true,retry.streamId,retry.source).then(()=>log('大屏音频已自动恢复。','info')).catch(()=>{});},1500);
+        }
+      });
       reply({ok:true});return;
     }
   }
