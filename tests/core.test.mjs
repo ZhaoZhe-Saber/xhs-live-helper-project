@@ -195,3 +195,7 @@ test('花字无触发词不单独命中',()=>assert.equal(parseCommand('花',[{s
 
 test('长句前文否定不影响末尾换到命令',()=>assert.equal(parseCommand('所以你们就是选定再去下单这样子不用一来一回退的麻烦知道吗来换到花甸藏珠',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18));
 test('紧邻换到的否定仍拒绝',()=>assert.equal(parseCommand('不要换到花甸藏珠',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).type,'none'));
+
+test('浅翠心屿铔寸心女命中',()=>assert.equal(parseCommand('换到铔寸心女',[{seq:121,id:'x121',name:'RORF·浅翠心屿',mainAlias:'浅翠心屿',aliases:[]}]).product.seq,121));
+test('月涧珠影月广水命中',()=>assert.equal(parseCommand('换到月广水',[{seq:73,id:'x73',name:'RORF·月涧珠影',mainAlias:'月涧珠影',aliases:[]}]).product.seq,73));
+test('晚棕心序晚中心命中',()=>assert.equal(parseCommand('来换到晚中心',[{seq:42,id:'x42',name:'RORF·晚棕心序',mainAlias:'晚棕心序',aliases:[]}]).product.seq,42));
