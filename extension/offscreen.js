@@ -33,12 +33,16 @@ async function modelCached(){
   const db=await modelDb();try{return await new Promise((resolve,reject)=>{const r=db.transaction('files').objectStore('files').get(MODEL_HASH);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}
 }
 async function modelStore(data){
+  // CacheStorage is available to the offscreen page but not reliably to the
+  // dedicated ASR worker. Always persist to IndexedDB as well so the worker
+  // reuses the downloaded 26 MB model instead of downloading it a second time.
+  let cacheStored=false;
   try{
     const cache=await caches.open(MODEL_CACHE);
     for(const name of Object.keys(MODEL_FILES))await cache.put(MODEL_CACHE_URL+name,new Response(data[name],{headers:{'Content-Type':'application/octet-stream'}}));
-    return;
+    cacheStored=true;
   }catch{}
-  const db=await modelDb();try{await new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(data,MODEL_HASH);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}finally{db.close();}
+  const db=await modelDb();try{await new Promise((resolve,reject)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(data,MODEL_HASH);t.oncomplete=resolve;t.onerror=()=>reject(t.error);});}catch(error){if(!cacheStored)throw error;}finally{db.close();}
 }
 async function modelVerify(data){if(!data)return false;for(const[name,entry]of Object.entries(MODEL_FILES)){const value=data[name];if(!value||value.byteLength!==entry.size||await modelDigest(value)!==entry.hash)return false;}return true;}
 function modelProgress(received,startedAt,state='下载中'){
