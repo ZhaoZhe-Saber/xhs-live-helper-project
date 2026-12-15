@@ -11,7 +11,7 @@ function spawn(){if(worker)return;worker=new Worker('asr-worker.js');worker.onme
 };worker.onerror=()=>{if(!initializing)void fail('本地语音引擎异常，请重新准备模型。');};}
 async function stop(){cancel++;active=false;modelAbort?.abort();modelAbort=null;clearInterval(lease);lease=null;stream?.getTracks().forEach(t=>t.stop());try{source?.disconnect();node?.disconnect();}catch{}if(ctx&&ctx.state!=='closed')try{await ctx.close();}catch{}worker?.terminate();worker=null;stream=null;ctx=null;node=null;source=null;outstanding=0;dropped=0;}
 async function fail(message){await stop();void report('audio-error',{message});}
-async function prepare(){spawn();if(!worker)return;try{await ensureModelInPage();if(worker)worker.postMessage({type:'prepare'});}catch(error){void report('model-state',{state:{state:'切换备用源',percent:0,message:String(error?.message||error).slice(0,100)}});if(worker)worker.postMessage({type:'prepare'});}}
+async function prepare(){spawn();if(!worker)return;try{await ensureModelInPage();if(worker){void report('model-state',{state:{state:'校验并启动',percent:100,etaMs:0}});worker.postMessage({type:'prepare'});}}catch(error){void report('model-state',{state:{state:'切换备用源',percent:0,message:String(error?.message||error).slice(0,100)}});if(worker)worker.postMessage({type:'prepare'});}}
 const MODEL_MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01/resolve/main/';
 const MODEL_HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
 const MODEL_CACHE='qf-model-files-v1',MODEL_CACHE_URL='https://qf.local/';
@@ -96,6 +96,7 @@ async function modelSequential(name,entry,signal,onBytes){
 async function ensureModelInPage(){
   const cached=await modelCached();
   if(await modelVerify(cached)){
+    void report('model-state',{state:{state:'校验并启动',percent:100,etaMs:0}});
     if(!await modelDbHas())await modelStore(cached);
     return;
   }
