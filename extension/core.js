@@ -6,7 +6,8 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 // Every speakable label of one product: full name, the single "main" alias and
 // the extra aliases. Keeping this in one place stops parse/match/conflict
 // checks from silently drifting apart (mainAlias used to be ignored).
-const ASR_ALIASES={'星坠织纹':['新最之纹','星最之纹','新坠织纹','星坠之纹','新最织纹','星最织纹','星坠织文','新最之文'],'浮雕花盘':['浮电花盘','浮点花盘','浮店花盘','福电花盘'],'焦糖闪钻':['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],'布丁小熊':['不丁小熊','布丁小熊'],'橙汁鸢纹':['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],'鎏金四叶':['刘金','流金','鎏金'],'焦糖心屿':['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],'蕾丝金环':['长斯','長斯','雷丝','蕾思'],'双珠旧叙':['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
+const ASR_ALIASES={'花甸藏珠':['花店藏珠','花甸长珠','花店长珠','花电藏珠','花甸藏主','花店藏主'],'星坠织纹':['新最之纹','星最之纹','新坠织纹','星坠之纹','新最织纹','星最织纹','星坠织文','新最之文'],'浮雕花盘':['浮电花盘','浮点花盘','浮店花盘','福电花盘'],'焦糖闪钻':['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],'布丁小熊':['不丁小熊','布丁小熊'],'橙汁鸢纹':['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],'鎏金四叶':['刘金','流金','鎏金'],'焦糖心屿':['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],'蕾丝金环':['长斯','長斯','雷丝','蕾思'],'双珠旧叙':['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
+const TRIGGER_ONLY_ALIASES={'花甸藏珠':['发','花','花店','花电']};
 const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[])].filter(Boolean);
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
@@ -180,7 +181,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   }
   if(!target)return {type:'none',reason:'no-trigger',text:s};
   const directAliases=[];
-  for(const p of list)for(const alias of ASR_ALIASES[p.mainAlias]||[])if(target.includes(alias))directAliases.push(p);
+  for(const p of list)for(const alias of [...(ASR_ALIASES[p.mainAlias]||[]),...(TRIGGER_ONLY_ALIASES[p.mainAlias]||[])])if(target.includes(alias))directAliases.push(p);
   const uniqueDirect=[...new Map(directAliases.map(p=>[p.id,p])).values()];
   if(uniqueDirect.length===1){const{id,seq,name}=uniqueDirect[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;

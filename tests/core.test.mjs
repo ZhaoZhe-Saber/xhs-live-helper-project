@@ -189,3 +189,6 @@ test('ASR别名按商品名而非序号',()=>assert.equal(parseCommand('换到�
 
 test('浮雕花盘无触发词长句ASR近音命中',()=>assert.equal(parseCommand('好然后这个的话我们的浮电花盘稍',[{seq:9,id:'x9',name:'RORF·浮雕花盘',mainAlias:'浮雕花盘',aliases:[]}]).product.seq,9));
 test('什么浮电花盘疑问上下文不触发',()=>assert.equal(parseCommand('什么浮电花盘',[{seq:9,id:'x9',name:'RORF·浮雕花盘',mainAlias:'浮雕花盘',aliases:[]}]).type,'none'));
+
+test('花甸藏珠触发句一字别名换道发命中',()=>assert.equal(parseCommand('换道发',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18));
+test('花字无触发词不单独命中',()=>assert.equal(parseCommand('花',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).type,'none'));
