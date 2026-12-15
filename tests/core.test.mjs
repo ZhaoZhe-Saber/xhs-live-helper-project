@@ -192,3 +192,6 @@ test('什么浮电花盘疑问上下文不触发',()=>assert.equal(parseCommand(
 
 test('花甸藏珠触发句一字别名换道发命中',()=>assert.equal(parseCommand('换道发',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18));
 test('花字无触发词不单独命中',()=>assert.equal(parseCommand('花',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).type,'none'));
+
+test('长句前文否定不影响末尾换到命令',()=>assert.equal(parseCommand('所以你们就是选定再去下单这样子不用一来一回退的麻烦知道吗来换到花甸藏珠',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).product.seq,18));
+test('紧邻换到的否定仍拒绝',()=>assert.equal(parseCommand('不要换到花甸藏珠',[{seq:18,id:'x18',name:'RORF·花甸藏珠',mainAlias:'花甸藏珠',aliases:[]}]).type,'none'));

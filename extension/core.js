@@ -123,7 +123,6 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
   const text=String(raw??''),s=normalize(text);
   if(!s)return {type:'none',reason:'no-action',text:s};
   const control=controlCommand(s);if(control)return control;
-  if(NEGATIVE.test(s))return {type:'none',reason:'negated',text:s};
   const list=(products||[]).filter(p=>p&&p.name&&Number.isInteger(p.seq)&&p.seq>0);
   let trigger=null;
   for(let i=0;i+2<=s.length;i++){
@@ -133,6 +132,7 @@ export function parseCommand(raw,products,{preview=false,partial=false}={}){
     const fallback=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到/g)].at(-1);
     if(fallback)trigger={index:fallback.index,length:2};
   }
+  if(trigger&&NEGATIVE.test(s.slice(Math.max(0,trigger.index-12),trigger.index)))return {type:'none',reason:'negated',text:s};
   let target='';
   if(trigger)target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
   else{
