@@ -93,11 +93,26 @@ async function modelSequential(name,entry,signal,onBytes){
   for(;;){const{value,done}=await reader.read();if(done)break;size+=value.length;if(size>entry.size)throw Error('镜像文件过大');parts.push(value);onBytes(value.length);}
   if(size!==entry.size)throw Error('镜像文件大小不符');const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}return bytes;
 }
+async function modelBundled(){
+  try{
+    const data={};
+    for(const name of Object.keys(MODEL_FILES)){
+      const response=await fetch(chrome.runtime.getURL('models/'+name),{cache:'no-store'});
+      if(!response.ok)return null;
+      data[name]=new Uint8Array(await response.arrayBuffer());
+    }
+    return data;
+  }catch{return null;}
+}
 async function ensureModelInPage(){
+  const bundled=await modelBundled();
+  if(await modelVerify(bundled)){
+    void report('model-state',{state:{state:'校验并启动',percent:100,etaMs:0}});
+    return;
+  }
   const cached=await modelCached();
   if(await modelVerify(cached)){
     void report('model-state',{state:{state:'校验并启动',percent:100,etaMs:0}});
-    if(!await modelDbHas())await modelStore(cached);
     return;
   }
   void report('model-state',{state:{state:'下载中',percent:0,etaMs:null}});

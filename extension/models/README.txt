@@ -1,0 +1,1 @@
+﻿Bundled sherpa-onnx streaming zipformer small CTC zh int8 model (2025-04-01) and tokens from csukuangfj/sherpa-onnx on Hugging Face. Source: https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01

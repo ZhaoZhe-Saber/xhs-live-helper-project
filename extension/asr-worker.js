@@ -108,8 +108,20 @@ async function downloadArchiveFrom(source){
     if(!await verify(data))throw Error('模型文件校验失败，未启用。');await store(data);return data;
   }finally{clearTimeout(timer);}
 }
+async function bundledModel(){
+  try{
+    const data={};
+    for(const name of Object.keys(FILES)){
+      const response=await fetch(new URL('models/'+name,self.location.href).href,{cache:'no-store'});
+      if(!response.ok)return null;
+      data[name]=new Uint8Array(await response.arrayBuffer());
+    }
+    return data;
+  }catch{return null;}
+}
 async function ensureModel(){
   const data=await cached();if(await verify(data))return data;
+  const local=await bundledModel();if(await verify(local)){await store(local);return local;}
   try{return await downloadMirror();}
   catch(mirrorError){
     post('model',{state:'切换备用源',percent:0});
@@ -119,7 +131,7 @@ async function ensureModel(){
 }
 async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:26355706});return;}
   prepared=cachedOnly?await cached():await ensureModel();
-  if(cachedOnly&&!await verify(prepared))throw Error('语音模型未准备好，请先点「准备语音模型」。');
+  if(cachedOnly&&!await verify(prepared)){const local=await bundledModel();if(await verify(local)){prepared=local;await store(local);}else throw Error('语音模型未准备好，请先点「准备语音模型」。');}
   wasm=await Module({locateFile:name=>new URL('vendor/'+name,self.location).href,print:()=>{},printErr:()=>{}});
   for(const[name,bytes]of Object.entries(prepared))wasm.FS.writeFile('/'+name,bytes);
   prepared=null;

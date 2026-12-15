@@ -30,3 +30,6 @@ browser-integration-result.json
 /extension/temp/
 sidepanel-preview.png
 sidepanel-details.png
+!extension/models/
+!extension/models/model.int8.onnx
+!extension/models/tokens.txt
