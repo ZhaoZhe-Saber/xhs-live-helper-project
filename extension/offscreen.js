@@ -20,6 +20,10 @@ const MODEL_TOTAL=Object.values(MODEL_FILES).reduce((sum,file)=>sum+file.size,0)
 let lastPageModelPost=0;
 async function modelDigest(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');}
 function modelDb(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-local-model-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+async function modelDbHas(){
+  const db=await modelDb();
+  try{return await new Promise((resolve,reject)=>{const r=db.transaction('files').objectStore('files').get(MODEL_HASH);r.onsuccess=()=>resolve(Boolean(r.result));r.onerror=()=>reject(r.error);});}finally{db.close();}
+}
 async function modelCached(){
   try{
     const cache=await caches.open(MODEL_CACHE),data={};
@@ -90,7 +94,11 @@ async function modelSequential(name,entry,signal,onBytes){
   if(size!==entry.size)throw Error('镜像文件大小不符');const bytes=new Uint8Array(size);let at=0;for(const part of parts){bytes.set(part,at);at+=part.length;}return bytes;
 }
 async function ensureModelInPage(){
-  const cached=await modelCached();if(await modelVerify(cached))return;
+  const cached=await modelCached();
+  if(await modelVerify(cached)){
+    if(!await modelDbHas())await modelStore(cached);
+    return;
+  }
   void report('model-state',{state:{state:'下载中',percent:0,etaMs:null}});
   const data={};let received=0,startedAt=Date.now();
   const controller=modelAbort=new AbortController(),timer=setTimeout(()=>controller.abort(),180000);
