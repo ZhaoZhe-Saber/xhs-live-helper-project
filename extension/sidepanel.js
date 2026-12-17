@@ -170,11 +170,6 @@ async function captureScreen(tabId){
   }
   return null;
 }
-function chooseDesktopCapture(){
-  return new Promise(resolve=>{
-    try{chrome.desktopCapture.chooseDesktopMedia(['tab','audio'],id=>resolve(id||null));}catch{resolve(null);}
-  });
-}
 async function ensureAutoModel(){
   const setting=await chrome.storage.local.get('autoModel').catch(()=>({}));
   autoModel=setting.autoModel!==false;
@@ -209,8 +204,6 @@ $('bind').addEventListener('click',async()=>{
 $('listen').addEventListener('click',async()=>{
   if(snapshot?.runtime?.listening){await act('unlisten',{},'已停止监听。');return;}
   const screenTab=snapshot?.runtime?.screenTab;
-  let desktopCapture=null;
-  if(screenTab!=null&&snapshot?.runtime?.model?.state==='已下载'&&!snapshot?.runtime?.captureReady)desktopCapture=chooseDesktopCapture();
   let capture=null;
   if(screenTab!=null){try{capture=chrome.tabCapture.getMediaStreamId({targetTabId:screenTab}).catch(()=>null);}catch{}}
   if(snapshot?.runtime?.model?.state!=='已下载'){
@@ -218,15 +211,15 @@ $('listen').addEventListener('click',async()=>{
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
     catch(error){notify(error.message,true);return;}
   }
-  let streamId=null,source='tab';
+  let streamId=null;
   if(capture){try{streamId=await capture;}catch{}}
   if(!streamId&&screenTab!=null){
     const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
     if(active?.id!==screenTab)await chrome.tabs.update(screenTab,{active:true}).catch(()=>{});
     streamId=await captureScreen(screenTab);
   }
-  if(!streamId&&desktopCapture){const desktopId=await desktopCapture;if(desktopId){streamId=desktopId;source='desktop';}}
-  await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId,source}:{})},'监听已启动。');
+
+  await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{

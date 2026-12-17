@@ -238,3 +238,18 @@ body{background:var(--bg);color:var(--ink)}
 .text-btn{font-size:10px}
 .logs{border-radius:6px}
 html{overflow-x:hidden}
+
+/* Restore refined cards + Qianfan red accent */
+.flow{max-width:420px;margin:0 auto;padding:0 10px}
+.notice{max-width:420px;margin:0 auto}
+.setup-card,.feature,.more{background:#17171a;border:1px solid #242428;border-radius:12px;padding:12px;margin:6px 0}
+.setup-head,.setup-row,.control-row{gap:12px}
+.setup-copy b{font-size:12.5px;letter-spacing:0}
+.setup-copy small{font-size:10px;line-height:1.45}
+.primary{height:28px;border-radius:7px;background:linear-gradient(135deg,#f05a5f,#c93c45);color:#fff;box-shadow:0 2px 10px rgba(201,60,69,.25);border:1px solid rgba(255,255,255,.16)}
+.primary:hover{background:linear-gradient(135deg,#f56b70,#d44750)}
+.secondary{height:28px;border-radius:7px;background:#1b1b1f}
+.text-btn{font-size:10.5px}
+.switch input:checked+span{background:linear-gradient(135deg,#f05a5f,#c93c45);box-shadow:0 1px 8px rgba(201,60,69,.3),inset 0 0 0 1px rgba(255,255,255,.1)}
+.log-actor.manual{color:#f08a8f}
+.logs{border-radius:10px}
