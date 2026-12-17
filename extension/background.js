@@ -389,13 +389,13 @@ async function voice(text,recognizedAt,partial=false){
     parseText=`换到${pendingTarget.text}${text}`;
     pendingTarget=null;
   }else if(carry)parseText=`换到${text}`;
-  let cmd=parseCommand(parseText,r.products||[],{partial});
+  let cmd=parseCommand(parseText,r.products||[],{partial,strictTrigger:true});
   if(cmd.type==='stop'){await shutdown('收到停止口令，全部操作及监听已停止。');return;}
   const request=++voiceRequest;
   if(cmd.type==='none'&&!r.products?.length){
     const snapshot=await voiceControl(!partial);
     if(!snapshot||request!==voiceRequest||version!==epoch||generation!==audioGeneration||!r.enabled||!r.listening)return;
-    cmd=parseCommand(parseText,snapshot.products,{partial});
+    cmd=parseCommand(parseText,snapshot.products,{partial,strictTrigger:true});
   }
   if(cmd.type==='switch'){triggerUntil=0;pendingTarget=null;}
   else if(cmd.type==='none'&&hasTrigger&&triggerText&&[...triggerText].length<=3&&[...triggerText].length>=1)pendingTarget={text:triggerText,at:Date.now()};

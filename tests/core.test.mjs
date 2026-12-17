@@ -199,3 +199,6 @@ test('紧邻换到的否定仍拒绝',()=>assert.equal(parseCommand('不要换�
 test('浅翠心屿铔寸心女命中',()=>assert.equal(parseCommand('换到铔寸心女',[{seq:121,id:'x121',name:'RORF·浅翠心屿',mainAlias:'浅翠心屿',aliases:[]}]).product.seq,121));
 test('月涧珠影月广水命中',()=>assert.equal(parseCommand('换到月广水',[{seq:73,id:'x73',name:'RORF·月涧珠影',mainAlias:'月涧珠影',aliases:[]}]).product.seq,73));
 test('晚棕心序晚中心命中',()=>assert.equal(parseCommand('来换到晚中心',[{seq:42,id:'x42',name:'RORF·晚棕心序',mainAlias:'晚棕心序',aliases:[]}]).product.seq,42));
+
+test('严格模式无换到不触发数字链接',()=>assert.equal(parseCommand('其实一块八九十二号链接这个我是只剩五只有五条',[{seq:92,id:'x92',name:'RORF·鎏光咖金',mainAlias:'鎏光咖金',aliases:[]}],{strictTrigger:true}).type,'none'));
+test('严格模式换到九十二号链接触发',()=>assert.equal(parseCommand('换到九十二号链接',[{seq:92,id:'x92',name:'RORF·鎏光咖金',mainAlias:'鎏光咖金',aliases:[]}],{strictTrigger:true}).product.seq,92));
