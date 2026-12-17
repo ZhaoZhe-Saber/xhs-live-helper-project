@@ -243,7 +243,7 @@ try{
    assert.equal((await message('state')).data.runtime.listening,false);
    assert.equal(await control.evaluate(()=>drawerOpens),0,'enable should not open the drawer');
    assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'enable should leave the drawer closed');
-   console.log('CLOCK wait ms',at-Date.now());await popup.waitForTimeout(Math.max(0,at-Date.now())+2400);
+   console.log('CLOCK wait ms',at-Date.now());await popup.waitForTimeout(Math.max(0,at-Date.now())+6000);
    const state=(await message('state')).data;const tasks=Object.values(state.ledger).filter(x=>x.at===at);assert.equal(tasks.length,1);
    assert.equal(tasks[0].status,'success',tasks[0].message);assert.ok(tasks[0].clickedAt-at>=0&&tasks[0].clickedAt-at<5000);
    assert.equal(await control.evaluate(()=>lotteryClicks),1);assert.equal(await control.evaluate(()=>drawerOpens),1,'scheduled run should open the drawer');

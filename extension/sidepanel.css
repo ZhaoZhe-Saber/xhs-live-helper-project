@@ -221,3 +221,7 @@ body{background:var(--bg);color:var(--ink)}
 .logs{background:#121214;border-color:#26262b;border-radius:12px}
 .product-row input{border-radius:6px}
 .rule-time{border-radius:4px}
+/* Claude Code-like narrow, quiet surfaces */
+.flow{max-width:420px;margin:0 auto}
+.notice{max-width:420px;margin:0 auto}
+.setup-card,.feature,.more{border-color:#202024}
