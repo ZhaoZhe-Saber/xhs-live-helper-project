@@ -149,9 +149,11 @@ async function stopAudio(){
   }catch{}
   void saveRuntime();
 }
-async function shutdown(reason='所有自动操作已停止。',quiet=false){
+async function shutdown(reason='所有自动操作已停止。',quiet=false,preserveCapture=false){
   wantListening=false;audioRecoveryAttempts=0;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}
-  epoch++;q.stop();stopCardLoop();voiceSnapshot=null;pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
+  epoch++;q.stop();stopCardLoop();voiceSnapshot=null;
+  if(!preserveCapture){pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}}
+  if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await stopAudio();
   for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');if(!quiet)await log(reason,'warn');void saveRuntime();
@@ -160,7 +162,7 @@ async function fresh(full=false,lottery=false){const [control,screen]=await Prom
 async function bind(){
   const tab=await pickTab('control'),url=new URL(tab?.url||'about:blank');
   if(url.origin!=='https://ark.xiaohongshu.com'||url.pathname!=='/live_center_control')throw Error('请先打开千帆直播中控，再点连接。');
-  const stopping=shutdown('正在连接千帆中控。',true),version=epoch;
+  const stopping=shutdown('正在连接千帆中控。',true,true),version=epoch;
   await stopping;await attach(tab.id);
   const control=await snap(tab.id,true);
   if(version!==epoch)throw Error('连接已取消。');
@@ -190,7 +192,7 @@ async function verify(consent){if(!state.binding)throw Error('请先连接千帆
   }
   if(!consent)throw Error('请勾选「这是我的直播间，正在开播」。');
   if(version!==epoch)throw Error('已停止。请重新确认本场。');
-  const stopping=shutdown('正在确认本场。',true);
+  const stopping=shutdown('正在确认本场。',true,true);
   const verifying=epoch;
   await stopping;state.runtime.screenTab=tab.id;await attach(tab.id);const {control,screen}=await fresh(true);
   if(!control||control.account!==state.binding.account||control.live!=='live'||!control.startLabel||screen?.live!=='live')throw Error('无法同时确认中控与大屏正在直播，保持停止。请检查页面。');
