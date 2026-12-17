@@ -60,6 +60,11 @@ function renderStatus(){
 
   $('enable-products').checked=products;
   $('enable-products').disabled=!products&&(!listening||!session);
+  const stats=r.audioStats,lastDiag=(r.voiceDiagnostics||[]).at(-1);
+  const rms=Number(stats?.rms),db=Number.isFinite(rms)?Math.round(20*Math.log10(Math.max(rms,1e-5))):null;
+  setText('health-state',`模型${modelReady?'✓':'…'} · 监听${listening?'✓':'✗'}${lastDiag?.type==='none'?' · 最近未命中':''}`);
+  setText('health-audio',listening&&db!=null?`音频 ${db}dB · 丢${stats?.dropped??0}`:'音频未启动');
+  const meter=$('rms-bar');if(meter)meter.style.width=`${listening&&Number.isFinite(rms)?Math.min(100,Math.round(rms*1500)):0}%`;
   $('product-mode').hidden=products;
   setText('product-mode',products?'':listening?'':'先开始监听');
   $('enable-lottery').checked=lottery;
