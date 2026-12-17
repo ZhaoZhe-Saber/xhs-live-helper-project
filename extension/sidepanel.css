@@ -264,3 +264,11 @@ html{overflow-x:hidden}
 .session-actions{padding-top:6px}
 .flow-row{padding:11px 0}
 .log-box summary{padding:10px 0}
+
+/* Logs: no actor labels, severity marker only */
+.log-line{grid-template-columns:38px 10px 1fr;gap:6px;align-items:baseline}
+.log-mark{display:inline-block;width:5px;height:5px;border-radius:50%;background:#5a5b62;transform:translateY(-1px)}
+.log-mark.warn{background:#d99a3a;box-shadow:0 0 0 2px rgba(217,154,58,.12)}
+.log-mark.error{background:#e05a61;box-shadow:0 0 0 2px rgba(224,90,97,.12)}
+.log-line.warn{color:#d3ad6f}
+.log-line.error{color:#f08a8f}

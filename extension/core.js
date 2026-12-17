@@ -9,6 +9,17 @@ export const normalize=s=>String(s??'').normalize('NFKC').toLowerCase().replace(
 const ASR_ALIASES={'花甸藏珠':['花店藏珠','花甸长珠','花店长珠','花电藏珠','花甸藏主','花店藏主'],'晚棕心序':['晚中心','晚中心去','晚棕心序'],'浅翠心屿':['铔寸心女','亚寸心女','压寸心女','浅翠心语','浅脆心屿','浅翠新宇'],'月涧珠影':['月广水','月见珠影','月间珠影','月涧珠颖'],'星坠织纹':['新最之纹','星最之纹','新坠织纹','星坠之纹','新最织纹','星最织纹','星坠织文','新最之文'],'浮雕花盘':['浮电花盘','浮点花盘','浮店花盘','福电花盘'],'焦糖闪钻':['焦糖闪转','焦糖闪专','焦糖闪赚','焦糖闪砖','焦糖山钻'],'布丁小熊':['不丁小熊','布丁小熊'],'橙汁鸢纹':['之冤姾','只冤环','之冤环','橙汁','橙汁冤纹','橙汁鸳纹','成汁鸢纹'],'鎏金四叶':['刘金','流金','鎏金'],'焦糖心屿':['交堂私语','交堂心语','教堂私语','焦糖私语','焦糖心语','交糖心语','焦糖新语','教堂心语'],'蕾丝金环':['长斯','長斯','雷丝','蕾思'],'双珠旧叙':['上海水于','双珠旧序','双珠旧续','双珠就绪','霜珠旧叙','双珠久叙']};
 const TRIGGER_ONLY_ALIASES={'花甸藏珠':['发','花','花店','花电']};
 const productLabels=p=>[p.name,p.mainAlias,...(p.aliases||[])].filter(Boolean);
+// Uniform alias synthesis for every product (including future products): core
+// prefixes/suffixes of the extracted 4-5 character product name become matchable
+// without hand-maintaining a per-product table.
+function productMatchLabels(p){
+  const labels=[...productLabels(p)];
+  const chars=[...normalize(p.mainAlias||'')];
+  if(chars.length>=4){
+    for(const n of [2,3]){labels.push(chars.slice(0,n).join(''),chars.slice(-n).join(''));}
+  }
+  return [...new Set(labels.filter(Boolean))];
+}
 export function chineseNumber(raw){
   const s=normalize(raw);if(/^\d{1,4}$/.test(s))return Number(s);
   if(!/^[零〇一二两三四五六七八九十百千]+$/.test(s))return null;
@@ -106,7 +117,7 @@ function exactMatches(text,products){
   const hits=[];
   for(const p of products){
     let best=null;
-    for(const label of new Set(productLabels(p).map(normalize).filter(Boolean))){
+    for(const label of new Set(productMatchLabels(p).map(normalize).filter(Boolean))){
       if(label.length<2)continue;
       const index=text.indexOf(label);
       if(index>=0&&(!best||label.length>best.label.length))best={label,index};
@@ -349,7 +360,7 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
   for(const p of products||[]){
     if(!p?.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;
     let best=null;
-    for(const label of new Set(productLabels(p).map(normalize).filter(label=>label.length>=2))){
+    for(const label of new Set(productMatchLabels(p).map(normalize).filter(label=>label.length>=2))){
       const result=bestLabelMatch(text,label),len=[...label].length;
       let accept=result.mode==='exact';
       if(!accept&&result.mode==='pinyin')accept=len>=3||result.same>=1;
@@ -372,7 +383,7 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
     const prefixHits=[];
     for(const p of products||[]){
       if(!p?.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;
-      for(const label of new Set(productLabels(p).map(normalize).filter(item=>item.length>=2))){
+      for(const label of new Set(productMatchLabels(p).map(normalize).filter(item=>item.length>=2))){
         if([...text].length>=2&&[...text].length<[...label].length&&label.endsWith(suffix))suffixHits.push({product:p,label});
         if([...text].length>=2&&[...label].length>=[...text].length&&pinyinSimilarity(text,[...label].slice(0,[...text].length).join(''))>=.999)prefixHits.push({product:p,label});
       }
@@ -401,7 +412,7 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
     let best=null,runner=null;
     for(const p of products||[]){
       if(!p?.id||!Number.isInteger(p.seq)||p.seq<1||!p.name)continue;
-      for(const label of new Set(productLabels(p).map(normalize).filter(item=>item.length>=2))){
+      for(const label of new Set(productMatchLabels(p).map(normalize).filter(item=>item.length>=2))){
         const result=bestLabelMatch(text,label),score=Math.max(result.score,pinyinSimilarity(text,label));
         if(!best||score>best.score){runner=best;best={product:p,score,mode:'nearest',label,matched:result.matched||label};}
         else if(!runner||score>runner.score)runner={product:p,score};

@@ -360,7 +360,7 @@ async function adoptManualExplain(){
   r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
   q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;
   startCardLoop();
-  void log(`检测到手动讲解${p.seq}号，18秒后开始弹卡循环。`);
+  void log(`检测到讲解${p.seq}号，18秒后开始弹卡循环。`);
 }
 async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<1000)return;lastTickAt=Date.now();tickBusy=true;try{
   const version=epoch;

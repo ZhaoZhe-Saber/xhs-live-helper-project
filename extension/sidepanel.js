@@ -149,10 +149,10 @@ function renderLogs(){
   for(const item of logs){
     const line=document.createElement('div');line.className='log-line '+(item.level||'');
     const time=document.createElement('time');time.textContent=logFmt.format(new Date(item.at));
-    const actor=document.createElement('span');actor.className='log-actor '+((item.actor==='manual'||(!item.actor&&/(?:中控已连接|本场已确认|本地识别已启动|本场已启用|已保存|已停止监听|已暂停重复弹卡|已恢复重复弹卡)/.test(item.text)))?'manual':'auto');actor.textContent=actor.classList.contains('manual')?'手动':'自动';
+    const mark=document.createElement('i');mark.className='log-mark '+(item.level||'info');mark.setAttribute('aria-label',item.level==='warn'?'异常':'记录');
     const full=item.text+(item.count>1?` ×${item.count}`:'');
     const text=document.createElement('span');text.className='log-text';text.textContent=full.length>76?full.slice(0,76)+'…':full;text.title=full;
-    line.append(time,actor,text);wrap.append(line);
+    line.append(time,mark,text);wrap.append(line);
   }
 }
 function render(){if(!snapshot)return;renderStatus();renderProducts();renderRules();renderLogs();}

@@ -15,7 +15,7 @@ test('主简称参与口令解析与文字预览',()=>{
   assert.equal(parseCommand('换到小雏菊',mainAliasProducts).product?.id,'ear35');
   assert.equal(parseCommand('换到菱花烬语',mainAliasProducts,{preview:true}).product?.id,'silver19');
 });
-test('主简称参与近似匹配',()=>{const r=matchProductText('换菱花尽语',mainAliasProducts);assert.equal(r.type,'switch');assert.equal(r.product.id,'silver19');assert.ok(r.mode==='near'||r.mode==='pinyin');});
+test('主简称参与近似匹配',()=>{const r=matchProductText('换菱花尽语',mainAliasProducts);assert.equal(r.type,'switch');assert.equal(r.product.id,'silver19');assert.ok(['exact','near','pinyin'].includes(r.mode));});
 test('主简称重复仍判歧义',()=>{const dup=[{seq:1,id:'a',name:'甲',mainAlias:'小雏菊',aliases:[]},{seq:2,id:'b',name:'乙',mainAlias:'小雏菊',aliases:[]}];assert.equal(parseCommand('换到小雏菊',dup).reason,'ambiguous');assert.equal(matchProductText('换到小雏菊',dup).reason,'ambiguous');});
 test('RORF核心词简称提取',()=>{
   assert.equal(suggestAliases('RORF·浅翠心屿爱心轻奢气质感镂空镶钻毛衣链女款精致小巧百搭通勤首饰')[0],'浅翠心屿');
@@ -205,3 +205,5 @@ test('严格模式换到九十二号链接触发',()=>assert.equal(parseCommand(
 
 test('触发词后漏说号码也可命中',()=>{const p=[{seq:4,id:'a4',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]},{seq:6,id:'a6',name:'暮时微光',mainAlias:'暮时微光',aliases:[]},{seq:40,id:'a40',name:'菱花烬语',mainAlias:'菱花烬语',aliases:[]}];assert.equal(parseCommand('然后我再给大家上换到四是吧',p,{strictTrigger:true}).product.seq,4);assert.equal(parseCommand('来换道流',p,{strictTrigger:true}).product.seq,6);assert.equal(parseCommand('换到四十吧',p,{strictTrigger:true}).product.seq,40);});
 test('四叶草不被当成四号',()=>{const p=[{seq:4,id:'a4',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}];assert.notEqual(parseCommand('换到四叶草',p,{strictTrigger:true}).product?.seq,4);});
+
+test('通用商品片段对任意新品生效',()=>{const p=[{seq:88,id:'new-bow',name:'RORF·金丝蝴蝶结轻奢耳钉',mainAlias:'金丝蝴蝶结',aliases:[]}];assert.equal(parseCommand('换到蝴蝶结',p,{strictTrigger:true}).product?.seq,88);assert.equal(parseCommand('换到金丝蝴',p,{strictTrigger:true}).product?.seq,88);});
