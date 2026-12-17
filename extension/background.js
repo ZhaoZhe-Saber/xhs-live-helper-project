@@ -74,12 +74,10 @@ async function init(){
 let saveTail=Promise.resolve();
 const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger}}));return saveTail;};
 const serial=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
-async function log(text,level='info',actor='auto'){
-  if(actor==='auto'&&actionActor==='manual')actor='manual';
-  if(actor==='auto'&&/(?:中控已连接|本场已确认|本地识别已启动|本场已启用|已保存|已停止监听|已暂停重复弹卡|已恢复重复弹卡)/.test(text))actor='manual';
+async function log(text,level='info'){
   const now=Date.now(),last=state.logs[0];
   if(last&&last.text===text&&now-last.at<8000){last.at=now;last.count=(last.count||1)+1;await save();return;}
-  state.logs.unshift({at:now,text,level,actor,count:1});if(state.logs.length>2000)state.logs=state.logs.slice(0,2000);state.runtime.status=text;await save();
+  state.logs.unshift({at:now,text,level,count:1});if(state.logs.length>2000)state.logs=state.logs.slice(0,2000);state.runtime.status=text;await save();
 }
 async function message(tab,m){if(tab==null)return null;return chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0}).catch(()=>null);}
 async function lotteryNewTab(before,entry){
