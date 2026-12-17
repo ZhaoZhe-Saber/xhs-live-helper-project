@@ -3,7 +3,7 @@ import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
@@ -150,6 +150,7 @@ async function stopAudio(){
   void saveRuntime();
 }
 async function shutdown(reason='所有自动操作已停止。',quiet=false){
+  wantListening=false;audioRecoveryAttempts=0;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}
   epoch++;q.stop();stopCardLoop();voiceSnapshot=null;pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await stopAudio();
@@ -443,6 +444,17 @@ async function setCardPaused(paused){
   await log(paused?'已暂停重复弹卡。':'已恢复重复弹卡。','info','manual');
   void saveRuntime();
 }
+function scheduleAudioRecovery(retry){
+  if(!wantListening||!state?.runtime?.enabled||!retry||audioRecoveryTimer)return;
+  if(audioRecoveryAttempts>=4)return;
+  audioRecoveryAttempts++;
+  const delay=Math.min(30000,1500*2**(audioRecoveryAttempts-1));
+  audioRecoveryTimer=setTimeout(async()=>{
+    audioRecoveryTimer=null;
+    try{await audioStart(true,retry.streamId,retry.source);await log('大屏音频已自动恢复。','info');}
+    catch{if(wantListening)scheduleAudioRecovery(retry);}
+  },delay);
+}
 async function audioStart(consent,providedStreamId,source='tab'){
   const runtime=state.runtime;
   const generation=audioGeneration;
@@ -483,6 +495,8 @@ async function audioStart(consent,providedStreamId,source='tab'){
     if(!current())return;
     if(!result?.ok)throw Error(result?.message||'声音模块未响应，请重新打开插件再试。');
     runtime.listening=true;
+    wantListening=true;
+    audioRecoveryAttempts=0;
     audioRetryAt=0;
     runtime.audioPhase=null;
     runtime.model={state:'已下载'};
@@ -693,7 +707,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
   const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
-  if(ui&&m.type==='unlisten'){void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。','info','manual');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
+  if(ui&&m.type==='unlisten'){wantListening=false;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。','info','manual');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
   if(m.type==='products-changed'){
     const tab=sender.tab?.id;
     void init().then(async()=>{
@@ -744,10 +758,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       void init().then(async()=>{
         await stopAudio();
         await log(m.message||'音源中断，请检查大屏后重新监听。','warn');
-        if(retry&&state.runtime.enabled&&Date.now()-audioRetryAt>8000){
-          audioRetryAt=Date.now();
-          setTimeout(()=>{void audioStart(true,retry.streamId,retry.source).then(()=>log('大屏音频已自动恢复。','info')).catch(()=>{});},1500);
-        }
+        scheduleAudioRecovery(retry);
       });
       reply({ok:true});return;
     }
