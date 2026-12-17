@@ -3,10 +3,11 @@ import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
+  if(!value&&capturePromise){try{await capturePromise;}catch{}value=pendingCapture;}
   if(!value){try{value=(await chrome.storage.session.get('pendingCapture')).pendingCapture||null;}catch{}}
   pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}
   return value&&value.tabId===tabId&&Date.now()-value.at<120000?value.streamId:null;
@@ -772,11 +773,14 @@ chrome.runtime.onInstalled.addListener(()=>void init());
 chrome.action.onClicked.addListener(tab=>{
   if(tab?.id==null)return;
   const screenUrl=/\/iframe\/live_screen\/operation/;
-  if(!state?.runtime?.listening&&screenUrl.test(tab.url||'')){
-    try{
-      const request=chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});
-      void request.then(streamId=>rememberCapture(tab.id,streamId)).catch(()=>{});
-    }catch{}
+  if(!state?.runtime?.listening){
+    const target=screenUrl.test(tab.url||'')?tab.id:state?.runtime?.screenTab;
+    if(target!=null){
+      try{
+        capturePromise=chrome.tabCapture.getMediaStreamId({targetTabId:target}).then(streamId=>rememberCapture(target,streamId));
+        void capturePromise.finally(()=>{capturePromise=null;}).catch(()=>{});
+      }catch{}
+    }
   }
   if(chrome.sidePanel?.open)void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});
   if(state?.runtime?.listening)return;
@@ -786,7 +790,7 @@ chrome.action.onClicked.addListener(tab=>{
     const screen=tabs.find(item=>screenUrl.test(item.url||''));
     if(screen){
       await chrome.tabs.update(screen.id,{active:true}).catch(()=>{});
-      try{const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screen.id});await rememberCapture(screen.id,streamId);}catch{}
+      if(!pendingCapture&&!capturePromise){try{const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screen.id});await rememberCapture(screen.id,streamId);}catch{}}
     }
   })();
 });
