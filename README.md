@@ -13,7 +13,7 @@
 
 支持 Windows / macOS Chrome；界面使用系统字体栈，自动适配两侧系统。
 
-完整图文安装步骤（含 macOS 权限）：[docs/INSTALL-SOP.md](docs/INSTALL-SOP.md)。
+完整安装步骤（含 macOS 权限）：[docs/INSTALL-SOP.md](docs/INSTALL-SOP.md)。
 
 ## 推荐操作流程
 
