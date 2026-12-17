@@ -284,7 +284,8 @@
       if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'新标签页提示抽奖失败，本次不重试。'};
       if(!findLotteryPanel())return {ok:true,clickedAt:Date.now(),closed:true,message:'新标签页抽奖窗口已关闭，按已发起处理。'};
     }
-    return {ok:false,uncertain:true,message:'新标签页无法确认抽奖结果，不重试。'};
+    const closed=await closeLotteryPanel();
+    return {ok:false,uncertain:true,closed,message:closed?'新标签页无法确认抽奖结果，已关闭抽奖窗口；请人工检查。':'新标签页无法确认抽奖结果，不重试。'};
   }
   async function execute(m){
     if(busy)throw Error('页面正在处理上一项操作，本次已取消。');
@@ -350,7 +351,9 @@
           }
           if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。'};
           if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,message:'提交后抽奖窗口已关闭，按已发起处理，不重试。'};
-        }return {ok:false,uncertain:true,message:'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
+        }
+        const closed=await closeLotteryPanel();
+        return {ok:false,uncertain:true,closed,message:closed?'无法确认抽奖结果，已关闭抽奖窗口避免影响语音控制；请人工检查结果。':'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
       }
       const matched=productRow(m.product);
       if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:'目标商品已变化或编号不唯一，本次未点击。请核对中控后再说一次。'};

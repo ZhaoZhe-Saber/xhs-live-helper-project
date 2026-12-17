@@ -400,7 +400,8 @@ async function voice(text,recognizedAt,partial=false){
   if(cmd.type==='switch'){triggerUntil=0;pendingTarget=null;}
   else if(cmd.type==='none'&&hasTrigger&&triggerText&&[...triggerText].length<=3&&[...triggerText].length>=1)pendingTarget={text:triggerText,at:Date.now()};
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
-  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:Date.now(),raw:text,normalized:normalize(text),trigger:hasTrigger||carry,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||''}].slice(-20);
+  const diagAt=Date.now();
+  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:diagAt,raw:text,normalized:normalize(text),trigger:hasTrigger||carry,triggerWord:triggerText||'',carry,strictTrigger:true,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||'',latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null,rms:r.audioStats?.rms??null,dropped:r.audioStats?.dropped??null,outstanding:r.audioStats?.outstanding??null}].slice(-20);
   if(cmd.type==='none'){
     if(!partial&&(hasTrigger||carry))await log(`语音未命中：${text} → ${cmd.reason||commandHint(cmd)}`,'warn');
     return;

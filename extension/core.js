@@ -399,7 +399,7 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
   if((products||[]).some(p=>p!==hit.product&&p.id&&Number.isInteger(p.seq)&&p.seq>0&&(p.id===id||p.seq===seq)))return {type:'none',reason:'ambiguous',text};
   return {type:'switch',product:{id,seq,name},text,score:hit.score,mode:hit.mode};
 }
-export function defaultRules(){return ['19:00','20:00','21:00','22:00'].map((time,i)=>({id:'default-'+i,days:[0,1,2,3,5,6],time,enabled:true}));}
+export function defaultRules(){return ['19:00','20:00','21:00','22:00'].map((time,i)=>({id:'default-'+i,days:[0,1,2,3,4,5,6],time,enabled:true}));}
 export function validateRules(rules){
   if(!Array.isArray(rules)||rules.length>100)throw Error('最多100条时间规则。');
   const ids=new Set();for(const r of rules){if(typeof r.id!=='string'||ids.has(r.id)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)||!Array.isArray(r.days)||r.days.some(d=>!Number.isInteger(d)||d<0||d>6))throw Error('星期或时间不正确，请检查后保存。');ids.add(r.id);}return rules;

@@ -139,7 +139,7 @@ test('无编号热销卡不遮蔽同ID的可寻址商品；两个有编号的同
 test('不把ID当序号',()=>assert.equal(parseCommand('换到silver19',products).type,'none'));
 test('控制口令',()=>{for(const[s,t]of [['暂停弹卡','pause'],['恢复弹卡','resume'],['停止自动操作','stop']])assert.equal(parseCommand(s,products).type,t);});
 test('重复去重',()=>{const d=new Deduper(),c=parseCommand('换到银链',products);assert.equal(d.accept(c,10000),true);assert.equal(d.accept(c,10100),false);assert.equal(d.accept(c,14000),true);});
-test('上海星期四跳过',()=>{const from=Date.parse('2026-12-10T00:00:00+08:00'),to=from+86400000-1;assert.equal(occurrences(defaultRules(),from,to).length,0);});
+test('默认排期包含星期四',()=>{const from=Date.parse('2026-12-10T00:00:00+08:00'),to=from+86400000-1;assert.equal(occurrences(defaultRules(),from,to).length,4);});
 test('自由星期时间与重叠去重',()=>{const at=Date.parse('2026-12-07T18:31:00+08:00');const rules=[{id:'a',days:[1],time:'18:31',enabled:true},{id:'b',days:[1],time:'18:31',enabled:true}];assert.equal(occurrences(rules,at-1,at).length,1);});
 test('下一次严格晚于现在',()=>{const at=Date.parse('2026-12-07T19:00:00+08:00');assert.ok(nextSlots(defaultRules(),at)[0].at>at);});
 test('错过不补发／重启不补发／同点不重复',()=>{const at=Date.parse('2026-12-07T19:00:00+08:00'),r=defaultRules();const c=new Clock(at-1000);assert.equal(c.due(r,at+100).length,1);assert.equal(c.due(r,at+200).length,0);const late=new Clock(at-10000);assert.equal(late.due(r,at+1)[0].missed,true);const restarted=new Clock(at+1);assert.equal(restarted.due(r,at+500).length,0);});
