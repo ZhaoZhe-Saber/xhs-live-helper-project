@@ -253,8 +253,14 @@ html{overflow-x:hidden}
 .switch input:checked+span{background:linear-gradient(135deg,#f05a5f,#c93c45);box-shadow:0 1px 8px rgba(201,60,69,.3),inset 0 0 0 1px rgba(255,255,255,.1)}
 .log-actor.manual{color:#f08a8f}
 .logs{border-radius:10px}
-/* Health strip: at-a-glance voice diagnostics */
-.health-strip{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:9.5px;color:#8f9097}
-.health-strip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rms-meter{height:2px;margin-top:5px;background:#24252a;border-radius:2px;overflow:hidden}
-.rms-meter i{display:block;height:100%;width:0;background:#e05a61;border-radius:2px;transition:width .12s linear}
+
+/* Lighter cards, same hierarchy */
+.flow{max-width:420px;margin:0 auto;padding:0 8px}
+.setup-card,.feature,.more{padding:10px;margin:4px 0;border-radius:10px}
+.setup-head,.setup-row,.control-row{gap:10px}
+.setup-copy b{font-size:12px}
+.setup-copy small{font-size:9.5px;line-height:1.4}
+.primary,.secondary{height:27px;border-radius:6px}
+.session-actions{padding-top:6px}
+.flow-row{padding:11px 0}
+.log-box summary{padding:10px 0}

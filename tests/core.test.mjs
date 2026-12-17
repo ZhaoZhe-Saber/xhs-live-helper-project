@@ -202,3 +202,6 @@ test('晚棕心序晚中心命中',()=>assert.equal(parseCommand('来换到晚�
 
 test('严格模式无换到不触发数字链接',()=>assert.equal(parseCommand('其实一块八九十二号链接这个我是只剩五只有五条',[{seq:92,id:'x92',name:'RORF·鎏光咖金',mainAlias:'鎏光咖金',aliases:[]}],{strictTrigger:true}).type,'none'));
 test('严格模式换到九十二号链接触发',()=>assert.equal(parseCommand('换到九十二号链接',[{seq:92,id:'x92',name:'RORF·鎏光咖金',mainAlias:'鎏光咖金',aliases:[]}],{strictTrigger:true}).product.seq,92));
+
+test('触发词后漏说号码也可命中',()=>{const p=[{seq:4,id:'a4',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]},{seq:6,id:'a6',name:'暮时微光',mainAlias:'暮时微光',aliases:[]},{seq:40,id:'a40',name:'菱花烬语',mainAlias:'菱花烬语',aliases:[]}];assert.equal(parseCommand('然后我再给大家上换到四是吧',p,{strictTrigger:true}).product.seq,4);assert.equal(parseCommand('来换道流',p,{strictTrigger:true}).product.seq,6);assert.equal(parseCommand('换到四十吧',p,{strictTrigger:true}).product.seq,40);});
+test('四叶草不被当成四号',()=>{const p=[{seq:4,id:'a4',name:'星坠织纹',mainAlias:'星坠织纹',aliases:[]}];assert.notEqual(parseCommand('换到四叶草',p,{strictTrigger:true}).product?.seq,4);});

@@ -87,6 +87,21 @@ function spokenNumbers(s,force=false){
   if(/(?:换|切|讲|弹|上|来|要|拍|看|开|过|给|拿|买|这|那|第)/.test(before+after)&&!/(?:今天|明天|昨天|后天|前天|月|年|星期|周)/.test(s))return found;
   return [];
 }
+function bareSequenceNumber(text){
+  const target=String(text||'');
+  const filler=/^(?:是|吧|啊|呀|呢|那|这|的|了|他|她|它|我|你|就|不|有|链|款|连|和|跟|给|大|家|然|可|吗|哦|哈|嘛|个|号|位|第|件|额|呃|$)/;
+  const literal=target.match(/^([0-9零〇一二两三四五六七八九十百千]{1,3})(.*)$/);
+  if(literal&&filler.test(literal[2])){
+    const number=chineseNumber(literal[1]);
+    if(number!=null&&number>0)return number;
+  }
+  const chars=[...target];
+  if(chars.length<=2&&DIGIT_HOMOPHONES[chars[0]]&&/^[零〇一二两三四五六七八九十百千]$/.test(DIGIT_HOMOPHONES[chars[0]])&&filler.test(chars.slice(1).join(''))){
+    const number=chineseNumber(DIGIT_HOMOPHONES[chars[0]]);
+    if(number!=null&&number>0)return number;
+  }
+  return null;
+}
 function exactMatches(text,products){
   const hits=[];
   for(const p of products){
@@ -204,6 +219,12 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
     const top=exact.filter(hit=>hit.label.length===longest);
     if(new Set(top.map(hit=>hit.product.id)).size===1)return switchOf(top[0],s,list);
     return {type:'none',reason:'ambiguous',text:s,candidates:top.slice(0,3)};
+  }
+  const bareNumber=bareSequenceNumber(target);
+  if(bareNumber!=null){
+    const hits=list.filter(p=>p.seq===bareNumber);
+    if(hits.length===1)return switchOf({product:hits[0],score:1,mode:'exact'},s,list);
+    return {type:'none',reason:hits.length?'ambiguous':'missing-number',number:bareNumber,text:s};
   }
   const fuzzy=matchProductText(target,list,{partial,allowStatement:Boolean(trigger)});
   if(fuzzy.type==='switch'||fuzzy.reason==='ambiguous'||fuzzy.reason==='statement')return {...fuzzy,text:s};

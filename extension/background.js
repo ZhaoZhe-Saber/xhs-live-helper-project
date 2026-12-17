@@ -271,12 +271,16 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   const allowProduct=liveProduct||Boolean(trial&&r.listening&&trial.session===s.id&&trial.id===task.product.id&&trial.seq===task.product.seq&&task.product.trialKey===trial.key&&Date.now()<trial.until);
   const audioVersion=audioGeneration;
   if(trial&&allowProduct)r.productTrial=null;
-  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery});
+  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery,ttl:task.kind==='lottery'?60000:8000});
   if(!auth?.ok){
     if(task.kind==='card'){
       cardMisses++;
       if(cardMisses>8){q.current=null;r.current=null;stopCardLoop();void saveRuntime();await log('弹卡授权连续失败，已停止该商品循环；语音监听不受影响。','warn');}
       return {ok:true,waiting:true,reason:'arm-failed'};
+    }
+    if(task.kind==='lottery'){
+      await log('抽奖页面授权失败，本次抽奖跳过；语音监听与弹卡继续。','warn');
+      return {ok:false,skipped:true};
     }
     await shutdown('页面授权失败，已停止。');return{ok:false};
   }

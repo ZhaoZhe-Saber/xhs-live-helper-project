@@ -464,7 +464,7 @@
         if(version!==cancelEpoch||s.live!=='live'||s.account!==m.account||s.startLabel!==m.startLabel){
           throw Error('当前页面核验失败，未授权。');
         }
-        armed={...m,expires:Date.now()+Math.min(20000,Math.max(4000,Number(m.ttl)||4000))};
+        armed={...m,expires:Date.now()+Math.min(60000,Math.max(4000,Number(m.ttl)||4000))};
         return {ok:true};
       }
       if(m.type==='execute')return await execute(m);
