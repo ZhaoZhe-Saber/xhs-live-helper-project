@@ -225,3 +225,16 @@ body{background:var(--bg);color:var(--ink)}
 .flow{max-width:420px;margin:0 auto}
 .notice{max-width:420px;margin:0 auto}
 .setup-card,.feature,.more{border-color:#202024}
+/* Claude Code-like flat, quiet, narrow */
+.flow{max-width:420px;margin:0 auto;padding:0 8px}
+.notice{max-width:420px;margin:0 auto}
+.setup-card,.feature,.more{background:transparent;border:0;border-bottom:1px solid #1e1f22;border-radius:0;padding:9px 0;margin:0}
+.setup-head,.setup-row,.control-row{gap:8px}
+.setup-copy b{font-size:12px;letter-spacing:.01em}
+.setup-copy small{font-size:9.5px;line-height:1.35}
+.primary{height:29px;border-radius:6px;background:#efe9dd;color:#14110d;box-shadow:none;border:1px solid rgba(255,255,255,.32)}
+.primary:hover{background:#fffaf0}
+.secondary{height:29px;border-radius:6px;background:#17181a}
+.text-btn{font-size:10px}
+.logs{border-radius:6px}
+html{overflow-x:hidden}
