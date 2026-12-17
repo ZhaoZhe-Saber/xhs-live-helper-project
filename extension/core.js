@@ -214,7 +214,7 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
 export function commandHint(result){
   switch(result.reason){
     case 'missing-number':return `已听到${result.number}号，当前中控列表未读到这个编号。请在中控显示该商品。`;
-    case 'no-trigger':return '请说「换到＋商品简称」或「换到＋编号」；整句只说简称也可，长句中提到商品名不会自动切换。';
+    case 'no-trigger':return '请说「换到＋商品简称」或「换到＋编号」；未说触发词不会自动切换。';
     case 'incomplete-product':return `已识别商品口令，${result.number?`${result.number}号`:'目标商品'}缺少编号、名称或商品ID，已跳过。`;
     case 'ambiguous':return '听到多个商品或编号，已跳过。请只报名一个商品简称或编号。';
     case 'statement':return '这句话提到商品但不像操作指令，未切换。请说「换到X号」或「换到＋简称」。';

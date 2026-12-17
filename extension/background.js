@@ -196,6 +196,19 @@ async function verify(consent){if(!state.binding)throw Error('请先连接千帆
   if(verifying!==epoch||screen.room!==room)throw Error('页面已变化，请重新确认本场。');
   state.runtime.session={id:crypto.randomUUID(),account:control.account,room,startLabel:control.startLabel,controlBoot:control.boot,screenBoot:screen.boot,manualConfirmedAt:Date.now()};
   state.runtime.screen=screen;updateProducts(control);await log('本场已确认。可以开启语音控制或定时抽奖。','info','manual');
+  await autoEnableLottery();
+}
+async function autoEnableLottery(){
+  const r=state.runtime;
+  if(!r?.session||r.liveWrites?.lottery||!nextSlots(state.rules).length)return;
+  try{
+    if(!r.enabled)await start();
+    if(!r.enabled||!r.session)return;
+    r.liveWrites={...(r.liveWrites||{}),session:r.session.id,lottery:true,lotteryConfig:null,lotteryKey:crypto.randomUUID()};
+    clock=new Clock(Date.now());
+    await log('本场已默认启用：定时抽奖。','info','manual');
+    void saveRuntime();
+  }catch(error){await log(`定时抽奖默认开启失败：${String(error?.message||error).slice(0,100)}`,'warn');}
 }
 async function start(){
   const version=epoch;

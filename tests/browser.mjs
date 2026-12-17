@@ -238,8 +238,7 @@ try{
    });
    await control.locator('#dialog').evaluate(e=>e.hidden=true);
    await popup.locator('#lottery-config').evaluate(e=>e.open=true);
-   await popup.locator('label.switch').filter({has:popup.locator('#enable-lottery')}).click();
-   await popup.waitForFunction(()=>document.querySelector('#enable-lottery').checked);
+   if(!await popup.locator('#enable-lottery').isChecked()){await popup.locator('label.switch').filter({has:popup.locator('#enable-lottery')}).click();await popup.waitForFunction(()=>document.querySelector('#enable-lottery').checked);}
    assert.equal((await message('state')).data.runtime.listening,false);
    assert.equal(await control.evaluate(()=>drawerOpens),0,'enable should not open the drawer');
    assert.equal(await control.locator('#dialog').evaluate(e=>e.hidden),true,'enable should leave the drawer closed');
