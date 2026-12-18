@@ -784,14 +784,23 @@ async function dispatchAction(m){await init();switch(m.type){
     const events=state.analytics||[];
     const sid=state.runtime.session?.id;
     const current=summarizeAnalytics(sid?events.filter(e=>e.session===sid):[]);
-    return {ok:true,count:events.length,summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),csv:analyticsCsv(events),recent:events.slice(-200)};
+    const fields=new Map();
+    for(const e of events){
+      if(e.type!=='network')continue;
+      let p='';try{p=new URL(e.url).pathname;}catch{p=String(e.url||'').slice(0,120);}
+      const set=fields.get(p)||new Set();
+      for(const m of e.metrics||[])if(m?.k)set.add(m.k);
+      fields.set(p,set);
+    }
+    const networkFields=[...fields.entries()].slice(0,30).map(([url,keys])=>({url,keys:[...keys].slice(0,20)}));
+    return {ok:true,count:events.length,summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}
 async function dispatch(m){actionActor='manual';try{return await dispatchAction(m);}finally{actionActor='auto';}}
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
-  const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel;
+  const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),analyticsPage=(sender.url||'').startsWith(chrome.runtime.getURL('analytics.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel||analyticsPage;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
   if(ui&&m.type==='unlisten'){wantListening=false;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。','info','manual');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
   if(m.type==='network-metric'){

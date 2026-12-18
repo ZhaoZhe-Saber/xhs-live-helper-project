@@ -289,6 +289,10 @@ $('copy-analytics').addEventListener('click',async event=>{
     notify(`数据分析已复制（CSV）：${data.count} 条事件，${data.summary.products.length} 个商品。可直接粘贴到 Excel。`);
   }catch(error){notify(error.message,true);}
 });
+$('open-analytics').addEventListener('click',event=>{
+  event.preventDefault();event.stopPropagation();
+  chrome.tabs.create({url:chrome.runtime.getURL('analytics.html')}).catch(error=>notify(error.message,true));
+});
 $('unlisten')?.addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
 $('stop').addEventListener('click',()=>{
   if(!confirm('确定停止全部自动操作和监听吗？'))return;
