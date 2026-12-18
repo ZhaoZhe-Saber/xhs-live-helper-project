@@ -396,7 +396,7 @@
         return {ok:false,uncertain:true,closed,message:closed?'无法确认抽奖结果，已关闭抽奖窗口避免影响语音控制；请人工检查结果。':'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
       }
       const matched=productRow(m.product);
-      if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:'目标商品已变化或编号不唯一，本次未点击。请核对中控后再说一次。'};
+      if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:`商品列表已刷新：${m.product.seq}号的编号/名称对不上，本次未点击。`};
       const {row,p}=matched,b=buttons(row);
       if(m.kind==='switch'){
         if(b.explain.length!==1)return {ok:false,skipped:true,message:`${p.seq}号讲解按钮${b.explain.length?'不唯一':'未读到'}，本次未点击。`};
@@ -407,7 +407,7 @@
         try{row.scrollIntoView({block:'center',behavior:'instant'});}catch{}await sleep(150);
         if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
         const current=productRow(m.product);
-        if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,message:'目标商品发生变化，本次未点击。'};
+        if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,message:`准备点击时${m.product.seq}号已不在原位置（可能被手动切换或列表刷新），本次未点击。`};
         const freshRow=current.row,latestExplain=buttons(freshRow).explain[0];
         if(!latestExplain||!/^(讲解|开始讲解)$/.test(label(latestExplain)))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
         const clickedAt=Date.now();
@@ -446,7 +446,7 @@
       try{card.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(150);
       if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
       const current=productRow(m.product);
-      if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,reason:'card-changed',message:'目标商品发生变化，本次未点击。'};
+      if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,reason:'card-changed',message:`${m.product.seq}号已停止讲解或被切换，本次弹卡已取消，没有误点。`};
       const freshCard=cardButton(current.row);
       if(!freshCard||cardState(freshCard)!=='ready'||disabled(freshCard))return {ok:true,waiting:true,reason:'card-changed'};
       const clickedAt=Date.now();lastCardClickAt=clickedAt;

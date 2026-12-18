@@ -3,7 +3,7 @@ import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[]};
-let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null;
+let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null, lastAudioTickAt=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
   let value=pendingCapture;
@@ -19,7 +19,7 @@ async function saveRuntime(){
   if(!state)return;
   const r=state.runtime;
   try{
-    await chrome.storage.session.set({runtime:{enabled:r.enabled,listening:r.listening,session:r.session,liveWrites:r.liveWrites,controlTab:r.controlTab,screenTab:r.screenTab,cardPaused:r.cardPaused,current:r.current,cardClicks:r.cardClicks,model:r.model,lastCommand:r.lastCommand,recognition:r.recognition}});
+    await chrome.storage.session.set({runtime:{enabled:r.enabled,listening:r.listening,session:r.session,liveWrites:r.liveWrites,controlTab:r.controlTab,screenTab:r.screenTab,cardPaused:r.cardPaused,current:r.current,cardClicks:r.cardClicks,model:r.model,lastCommand:r.lastCommand,recognition:r.recognition,audioPhase:r.audioPhase,voiceHits:r.voiceHits,lastAudio}});
   }catch{}
 }
 async function validateRestoredTabs(){
@@ -39,7 +39,9 @@ async function init(){
     state={...initial,...data.config,runtime:defaultRuntime(data.modelPrepared)};
     if(saved){
       const r=state.runtime;
-      for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition'])if(key in saved)r[key]=saved[key];
+      for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition','audioPhase','voiceHits'])if(key in saved)r[key]=saved[key];
+      if(saved.lastAudio)lastAudio=saved.lastAudio;
+      if(r.listening&&!r.audioPhase)r.audioPhase='本地识别运行中';
       if(r.model?.state==='已下载')r.model={state:'已下载'};
     }
     recoverLedger(state.ledger);
@@ -406,6 +408,12 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
     await shutdown(error);return;
   }
   disconnectSince=0;sessionSince=0;
+  if(state.runtime.listening&&lastAudioTickAt&&Date.now()-lastAudioTickAt>12000){
+    lastAudioTickAt=Date.now();
+    await log('音频心跳超过12秒未收到，正在尝试自动恢复监听。','warn');
+    if(lastAudio)scheduleAudioRecovery(lastAudio);
+    else{state.runtime.listening=false;state.runtime.audioPhase=null;await log('音频通道已停止，请重新点「开始监听」授权。','warn');}
+  }
   void adoptManualExplain();
   for(const slot of clock?.due(state.rules,Date.now())||[]){const key=state.binding.account+':'+slot.slot;if(state.ledger[key])continue;
     const record={key,at:slot.at,observedAt:Date.now(),status:slot.missed?'missed':'claimed',ruleId:slot.ruleId};state.ledger[key]=record;await save();
@@ -448,11 +456,17 @@ async function voice(text,recognizedAt,partial=false){
     if(!snapshot||request!==voiceRequest||version!==epoch||generation!==audioGeneration||!r.enabled||!r.listening)return;
     cmd=parseCommand(parseText,snapshot.products,{partial,strictTrigger:true});
   }
-  if(cmd.type==='switch'){triggerUntil=0;pendingTarget=null;}
+  if(!partial&&cmd.type==='switch'){triggerUntil=0;pendingTarget=null;}
   else if(cmd.type==='none'&&hasTrigger&&triggerText&&[...triggerText].length<=3&&[...triggerText].length>=1)pendingTarget={text:triggerText,at:Date.now()};
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
   const diagAt=Date.now();
   r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:diagAt,raw:text,normalized:normalize(text),trigger:hasTrigger||carry,triggerWord:triggerText||'',carry,strictTrigger:true,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||'',latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null,rms:r.audioStats?.rms??null,dropped:r.audioStats?.dropped??null,outstanding:r.audioStats?.outstanding??null}].slice(-20);
+  // ASR partial hypotheses are unstable (they frequently insert a leading "1").
+  // Never execute an action on partial text; only the final segment is trusted.
+  if(partial)return;
+  if(cmd.type==='switch'){
+    r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
+  }
   if(cmd.type==='none'){
     if(!partial&&(hasTrigger||carry))await log(`语音未命中：${text} → ${cmd.reason||commandHint(cmd)}`,'warn');
     return;
@@ -534,7 +548,7 @@ async function audioStart(consent,providedStreamId,source='tab'){
     wantListening=true;
     audioRecoveryAttempts=0;
     audioRetryAt=0;
-    runtime.audioPhase=null;
+    runtime.audioPhase='本地识别运行中';
     runtime.model={state:'已下载'};
     await chrome.storage.local.set({modelPrepared:true}).catch(()=>{});
     await log('本地识别已启动，请说「换到19号」或「换＋商品简称」。','info','manual');
@@ -562,6 +576,7 @@ function diagnosticText(payload){
     `最近命令: ${JSON.stringify(payload.lastCommand)}`,
     `最近商品点击: ${JSON.stringify(payload.lastProductClick)}`,
     `语音诊断(最近${payload.voiceDiagnostics.length}): ${JSON.stringify(payload.voiceDiagnostics)}`,
+    `语音已命中(最近${(payload.voiceHits||[]).length}): ${JSON.stringify(payload.voiceHits||[])}`,
     `台账(最近${payload.ledger.length}): ${JSON.stringify(payload.ledger)}`,
     `操作日志(最近${payload.logs.length}):`,
     ...payload.logs.map(item=>`  ${new Date(item.at).toISOString()} [${item.level||'info'}] ${item.text}`)
@@ -731,7 +746,7 @@ async function dispatchAction(m){await init();switch(m.type){
       live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
-      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
+      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
     };
     return {text:diagnosticText(payload),payload};
   }
@@ -801,8 +816,8 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }
   if(audio){
     if(m.type==='worker-alive'){reply({ok:true});return;}
-    if(m.type==='tick'){if(state&&(state.runtime.listening||state.runtime.audioPhase)){const r=state.runtime;r.audioStats={...m.stats,lastSoundAt:m.stats.rms>0.0005?Date.now():r.audioStats?.lastSoundAt};}void tick();reply({ok:true});return;}
-    if(m.type==='audio-phase'){if(state?.runtime.audioPhase)state.runtime.audioPhase=m.phase;reply({ok:true});return;}
+    if(m.type==='tick'){lastAudioTickAt=Date.now();if(state&&(state.runtime.listening||state.runtime.audioPhase)){const r=state.runtime;r.audioPhase=r.audioPhase||'本地识别运行中';r.audioStats={...m.stats,lastSoundAt:m.stats.rms>0.0005?Date.now():r.audioStats?.lastSoundAt};}void tick();reply({ok:true});return;}
+    if(m.type==='audio-phase'){if(state?.runtime.listening)state.runtime.audioPhase=m.phase;reply({ok:true});return;}
     if(m.type==='text'){
       if(state?.runtime.listening){
         const r=state.runtime;
