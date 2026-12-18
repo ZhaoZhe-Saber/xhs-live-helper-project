@@ -85,7 +85,7 @@ async function log(text,level='info'){
 // Kept in storage.local with a cap; aggregates are computed on demand in core.js.
 function recordAnalytics(event){
   if(!state)return;
-  state.analytics.push({at:Date.now(),...event});
+  state.analytics.push({at:Date.now(),session:state.runtime?.session?.id||null,...event});
   if(state.analytics.length>5000)state.analytics=state.analytics.slice(-5000);
   void save();
 }
@@ -604,9 +604,11 @@ async function dispatchAction(m){await init();switch(m.type){
       if(url.pathname==='/live_center_control')page='control';
       if(url.pathname==='/iframe/live_screen/operation')page='screen';
     }
-    const analytics=summarizeAnalytics(state.analytics||[]);
+    const allAnalytics=state.analytics||[],sessionId=state.runtime.session?.id;
+    const sessionEvents=sessionId?allAnalytics.filter(e=>e.session===sessionId):[];
+    const analytics=summarizeAnalytics(sessionEvents);
     const hot=classifyHotProducts(analytics);
-    return {...state,page,runtime:{...state.runtime,captureReady:Boolean((pendingCapture&&pendingCapture.tabId===state.runtime.screenTab)||capturePromise)},analytics:{count:analytics.count,totals:analytics.totals,products:hot.products.slice(0,8)},acceptance:{...accepted,productClicks:!!state.runtime.liveWrites?.products,lotteryClicks:!!state.runtime.liveWrites?.lottery},next:nextSlots(state.rules)};
+    return {...state,page,runtime:{...state.runtime,captureReady:Boolean((pendingCapture&&pendingCapture.tabId===state.runtime.screenTab)||capturePromise)},analytics:{count:analytics.count,totals:analytics.totals,products:hot.products.slice(0,8),sessionId},acceptance:{...accepted,productClicks:!!state.runtime.liveWrites?.products,lotteryClicks:!!state.runtime.liveWrites?.lottery},next:nextSlots(state.rules)};
   }
   case 'bind':await bind();break;
   case 'verify':await verify(m.consent);break;
@@ -780,7 +782,9 @@ async function dispatchAction(m){await init();switch(m.type){
   }
   case 'analytics':{
     const events=state.analytics||[];
-    return {ok:true,count:events.length,summary:summarizeAnalytics(events),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),csv:analyticsCsv(events),recent:events.slice(-200)};
+    const sid=state.runtime.session?.id;
+    const current=summarizeAnalytics(sid?events.filter(e=>e.session===sid):[]);
+    return {ok:true,count:events.length,summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}
