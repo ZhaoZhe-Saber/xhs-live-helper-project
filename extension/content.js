@@ -9,7 +9,7 @@
   function liveInfo(){
     const ds=docs();let live='unknown',startLabel='',header=null;
     const topTexts=ds.flatMap(d=>[...d.body.querySelectorAll('span,div,p')].slice(0,700).filter(visible).map(clean).filter(t=>t&&t.length<160));
-    const liveTag=topTexts.some(t=>/^直播中$/.test(t));
+    const liveTag=topTexts.some(t=>t==='直播中'||/直播中/.test(t)||/已开播/.test(t));
     const ended=topTexts.some(t=>/^(未开播|直播已结束|直播结束|尚未开播)$/.test(t));
     if(location.pathname==='/live_center_control'){
       // Restrict header discovery to early, short non-product/non-comment nodes.
@@ -22,7 +22,7 @@
       if(candidates.some(e=>/^(未开播|直播已结束|直播结束|尚未开播)$/.test(clean(e))))live='offline';
     }else if(location.pathname==='/iframe/live_screen/operation'){
       const values=topTexts;
-      if(values.some(t=>/^直播中$/.test(t)))live='live';if(ended)live='offline';
+      if(values.some(t=>t==='直播中'||/直播中/.test(t)||/已开播/.test(t)))live='live';if(ended)live='offline';
     }
     return {live,startLabel};
   }
