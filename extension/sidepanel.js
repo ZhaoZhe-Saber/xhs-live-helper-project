@@ -155,7 +155,23 @@ function renderLogs(){
     line.append(time,mark,text);wrap.append(line);
   }
 }
-function render(){if(!snapshot)return;renderStatus();renderProducts();renderRules();renderLogs();}
+function renderAnalytics(){
+  const box=snapshot.analytics,wrap=$('analytics-list'),hint=$('analytics-hint');
+  if(!box||!box.products?.length){
+    if(hint)hint.textContent='暂无';
+    if(wrap)wrap.replaceChildren();
+    return;
+  }
+  if(hint)hint.textContent=`${box.count} 条事件`;
+  const fmt=ms=>{const s=Math.round((Number(ms)||0)/1000);return s>=60?`${Math.floor(s/60)}分${s%60}秒`:`${s}秒`;};
+  wrap.replaceChildren(...box.products.map(p=>{
+    const line=document.createElement('div');
+    line.className='analytics-row';
+    line.textContent=`${p.seq}号 ${p.name||''} · 讲解${p.explainCount}次 ${fmt(p.explainDurationMs)} · 弹卡${p.cardClicks}次 · 语音${p.switches}次`;
+    return line;
+  }));
+}
+function render(){if(!snapshot)return;renderStatus();renderProducts();renderRules();renderAnalytics();renderLogs();}
 
 async function refresh(){
   if(refreshing)return;refreshing=true;

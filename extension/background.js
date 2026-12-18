@@ -564,7 +564,8 @@ async function dispatchAction(m){await init();switch(m.type){
       if(url.pathname==='/live_center_control')page='control';
       if(url.pathname==='/iframe/live_screen/operation')page='screen';
     }
-    return {...state,page,runtime:{...state.runtime,captureReady:Boolean((pendingCapture&&pendingCapture.tabId===state.runtime.screenTab)||capturePromise)},acceptance:{...accepted,productClicks:!!state.runtime.liveWrites?.products,lotteryClicks:!!state.runtime.liveWrites?.lottery},next:nextSlots(state.rules)};
+    const analytics=summarizeAnalytics(state.analytics||[]);
+    return {...state,page,runtime:{...state.runtime,captureReady:Boolean((pendingCapture&&pendingCapture.tabId===state.runtime.screenTab)||capturePromise)},analytics:{count:analytics.count,totals:analytics.totals,products:analytics.products.slice(0,8)},acceptance:{...accepted,productClicks:!!state.runtime.liveWrites?.products,lotteryClicks:!!state.runtime.liveWrites?.lottery},next:nextSlots(state.rules)};
   }
   case 'bind':await bind();break;
   case 'verify':await verify(m.consent);break;
