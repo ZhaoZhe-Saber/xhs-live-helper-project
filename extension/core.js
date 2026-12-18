@@ -546,11 +546,12 @@ export function aggregateAnalytics(events,bucket='day'){
 export function analyticsCsv(events){
   const summary=summarizeAnalytics(events);
   const hot=classifyHotProducts(summary);
-  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,点击次数,曝光次数,支付金额,热度分,判定,首次时间,最近时间'];
+  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,点击次数,曝光次数,支付金额,支付人数,售出,库存,曝光-点击率,点击-支付率,退款金额,退款率,加购,热度分,判定,首次时间,最近时间'];
   for(const p of hot.products){
-    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,p.platform?.click??'',p.platform?.exposure??'',p.platform?.amount??'',p.hotScore.toFixed(1),p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
+    const m=p.platform||{};
+    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,m.click??'',m.exposure??'',m.amount??'',m.payPeople??'',m.sold??'',m.stock??'',m.clickRate??'',m.payRate??'',m.refund??'',m.refundRate??'',m.addCart??'',p.hotScore.toFixed(1),p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
   }
-  lines.push(`总计,,${summary.products.length} 个商品,${summary.totals.explainStarts},${(summary.totals.explainDurationMs/1000).toFixed(1)},${summary.totals.cardClicks},${summary.totals.switches},,,,`);
+  lines.push(`总计,,${summary.products.length} 个商品,${summary.totals.explainStarts},${(summary.totals.explainDurationMs/1000).toFixed(1)},${summary.totals.cardClicks},${summary.totals.switches},,,,,,,,,,,,,,,,,`);
   return lines.join('\n');
 }
 // Hot product scoring: content behavior is always available; platform click/pay

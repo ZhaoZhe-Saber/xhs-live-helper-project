@@ -265,6 +265,45 @@
   // Second-stage data probe: pull every visible leaf text that looks like a live
   // metric (click/pay/convert/exposure ...) so the user can copy and verify what
   // the platform actually exposes on the current page.
+  function parseMetricNumber(v){
+    if(v==null)return null;
+    const raw=String(v);const n=parseFloat(raw.replace(/,/g,'').replace(/[^\d.\-]/g,''));
+    if(!Number.isFinite(n))return null;
+    const mult=/(万|w)/i.test(raw)?10000:/(千|k)/i.test(raw)?1000:/(亿)/.test(raw)?1e8:1;
+    return Math.round(n*mult*100)/100;
+  }
+  function tableData(table){
+    let heads=[...table.querySelectorAll('thead th,thead td')].filter(visible).map(clean);
+    let rows=[...table.querySelectorAll('tbody tr')].filter(visible);
+    if(!rows.length){const all=[...table.querySelectorAll('tr')].filter(visible);heads=heads.length?heads:(all[0]?[...all[0].children].map(clean):[]);rows=all.slice(1);}
+    return {heads,rows:rows.map(r=>[...r.children].filter(visible).map(clean))};
+  }
+  // The screen 商品 tab is an Ant Design table with a fixed left column block
+  // (sequence + product ID) and a main table (exposure/click/payment). Combine
+  // the two visible tables by row index; no request or page click is performed.
+  function parseScreenProductTable(){
+    const tables=[...document.querySelectorAll('table')].filter(visible).map(t=>({t,...tableData(t)}));
+    const metric=tables.find(x=>x.heads.some(h=>/商品曝光人数|商品点击人数|商品点击.*支付率/.test(h)));
+    if(!metric)return [];
+    const left=tables.find(x=>x!==metric&&x.heads.some(h=>/购物袋序号|基础信息/.test(h)))||metric;
+    const idx=(heads,re)=>heads.findIndex(h=>re.test(h));
+    const mi={amount:idx(metric.heads,/支付金额/),exposure:idx(metric.heads,/商品曝光人数/),click:idx(metric.heads,/商品点击人数/),payPeople:idx(metric.heads,/支付人数/),soldStock:idx(metric.heads,/售出.*库存|售出\/库存/),clickRate:idx(metric.heads,/曝光.*点击率/),payRate:idx(metric.heads,/点击.*支付率/),refund:idx(metric.heads,/退款金额/),refundRate:idx(metric.heads,/退款率/),addCart:idx(metric.heads,/加购/)};
+    const li={seq:idx(left.heads,/购物袋序号/),base:idx(left.heads,/基础信息/)};
+    const out=[];
+    for(let i=0;i<metric.rows.length;i++){
+      const mrow=metric.rows[i],lrow=left===metric?mrow:left.rows[i];if(!lrow)continue;
+      const ltext=lrow.join(' ');
+      const seqText=li.seq>=0?lrow[li.seq]:'';const seqMatch=String(seqText).match(/\d{1,4}/)||ltext.match(/(?:^|\s)(\d{1,4})(?:\s|$)/);
+      const idMatch=ltext.match(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{6,80})/);
+      if(!seqMatch||!idMatch)continue;
+      const metrics={};
+      const read=(pos,key)=>{if(pos<0)return;const v=parseMetricNumber(mrow[pos]);if(v!=null)metrics[key]=v;};
+      read(mi.amount,'amount');read(mi.exposure,'exposure');read(mi.click,'click');read(mi.payPeople,'payPeople');read(mi.clickRate,'clickRate');read(mi.payRate,'payRate');read(mi.refund,'refund');read(mi.refundRate,'refundRate');read(mi.addCart,'addCart');
+      if(mi.soldStock>=0){const parts=String(mrow[mi.soldStock]).split('/');const sold=parseMetricNumber(parts[0]),stock=parseMetricNumber(parts[1]);if(sold!=null)metrics.sold=sold;if(stock!=null)metrics.stock=stock;}
+      if(Object.keys(metrics).length)out.push({seq:Number(seqMatch[1]),id:idMatch[1],metrics});
+    }
+    return out;
+  }
   function probeMetrics(){
     const keys=/曝光|点击|支付|成交|转化|订单|加购|浏览|观看|在线|GMV|客单|件数|金额|成交率|点击率|支付率|UV|PV|退款|互动|点赞|评论|分享|关注|停留/;
     const seen=new Map();
@@ -276,7 +315,7 @@
       const text=parent&&parent.length<160?parent:t;
       if(!seen.has(text))seen.set(text,{text,tag:e.tagName.toLowerCase()});
     }
-    const number=v=>{if(v==null||v==='')return null;const n=parseFloat(String(v).replace(/,/g,'').replace(/[，,]/g,''));if(!Number.isFinite(n))return null;const mult=/(万|w)/i.test(String(v))?10000:/(千|k)/i.test(String(v))?1000:/(亿)/i.test(String(v))?1e8:1;return Math.round(n*mult);};
+    const number=parseMetricNumber;
     const bySku=[];
     for(const row of rows()){
       const p=rowData(row);
@@ -294,6 +333,7 @@
       const found=Object.entries(metrics).filter(([k,v])=>v!=null);
       if(found.length)bySku.push({seq:p.seq,id:p.id,metrics:Object.fromEntries(found)});
     }
+    try{for(const item of parseScreenProductTable()){if(!bySku.some(x=>x.id===item.id))bySku.push(item);}}catch{}
     return {rows:[...seen.values()].slice(0,120),bySku};
   }
   async function ensureLotteryFilter(panel){

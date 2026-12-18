@@ -472,7 +472,7 @@ async function voice(text,recognizedAt,partial=false){
   if(!r.enabled||!r.listening)return;
   const hasTrigger=hasTriggerPhrase(text),short=[...normalize(text)].length<=10;
   if(hasTrigger)triggerUntil=Date.now()+5000;
-  const carry=!hasTrigger&&short&&Date.now()<triggerUntil;
+  const carry=!hasTrigger&&short&&Date.now()<triggerUntil&&[...normalize(text)].length<=6&&!/^(?:我们|你们|大家|然后|这个|那个|对吧|好的|可以|看一下|就是|这是|它|他|她)/.test(normalize(text));
   const triggerText=hasTrigger?triggerTarget(text):'';
   let parseText=text;
   if(!hasTrigger&&pendingTarget&&Date.now()-pendingTarget.at<6000&&short){
