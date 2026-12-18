@@ -447,6 +447,31 @@ export function occurrences(rules,from,to){
   }return [...out.values()].sort((a,b)=>a.at-b.at);
 }
 export const nextSlots=(rules,now=Date.now())=>occurrences(rules,now,now+8*86400000).slice(0,12);
+// Second-stage analytics: fold the append-only event stream into a per-product
+// summary and totals. explain-end events already carry durationMs from
+// background pairing, so aggregation stays O(n) and side-effect free.
+export function summarizeAnalytics(events){
+  const rows=new Map(),totals={explainStarts:0,explainEnds:0,explainDurationMs:0,cardClicks:0,switches:0,platform:0,lottery:{}};
+  for(const e of events||[]){
+    if(e.type==='explain-start')totals.explainStarts++;
+    if(e.type==='explain-end'){totals.explainEnds++;totals.explainDurationMs+=Number(e.durationMs)||0;}
+    if(e.type==='card')totals.cardClicks++;
+    if(e.type==='switch')totals.switches++;
+    if(e.type==='platform')totals.platform++;
+    if(e.type==='lottery'){totals.lottery[e.status]=(totals.lottery[e.status]||0)+1;continue;}
+    const seq=e.seq,id=e.id;
+    if(!Number.isInteger(seq)||!id)continue;
+    let row=rows.get(id);
+    if(!row){row={seq,id,name:e.name||'',explainCount:0,explainDurationMs:0,cardClicks:0,switches:0,firstAt:e.at,lastAt:e.at};rows.set(id,row);}
+    row.lastAt=Math.max(row.lastAt,e.at||0);
+    if(e.type==='explain-start')row.explainCount++;
+    if(e.type==='explain-end')row.explainDurationMs+=Number(e.durationMs)||0;
+    if(e.type==='card')row.cardClicks++;
+    if(e.type==='switch')row.switches++;
+  }
+  const products=[...rows.values()].sort((a,b)=>b.explainDurationMs-a.explainDurationMs||b.cardClicks-a.cardClicks);
+  return {products,totals,count:(events||[]).length};
+}
 export class Clock{
   constructor(now){this.last=now;}
   due(rules,now){const before=this.last;this.last=now;if(now<before)return [];

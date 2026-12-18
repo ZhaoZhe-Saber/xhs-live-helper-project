@@ -252,6 +252,24 @@ $('copy-diagnostics').addEventListener('click',async event=>{
     notify('诊断日志已复制，可直接发给我。');
   }catch(error){notify(error.message,true);}
 });
+const copyText=async text=>{try{await navigator.clipboard.writeText(text);}catch{const area=document.createElement('textarea');area.value=text;document.body.append(area);area.select();document.execCommand('copy');area.remove();}};
+$('copy-dataprobe').addEventListener('click',async event=>{
+  event.preventDefault();event.stopPropagation();
+  try{
+    const data=await call('data-probe');
+    const rows=data.rows||[];
+    await copyText(['千帆中控数据探测','时间: '+new Date(data.at).toISOString(),`共 ${rows.length} 条`,...rows.map((r,i)=>`${i+1}. ${r.text} <${r.tag}>`)].join('\n'));
+    notify(`数据探测完成，共 ${rows.length} 条，已复制。请发回我核对其中的指标。`);
+  }catch(error){notify(error.message,true);}
+});
+$('copy-analytics').addEventListener('click',async event=>{
+  event.preventDefault();event.stopPropagation();
+  try{
+    const data=await call('analytics');
+    await copyText(JSON.stringify(data,null,2));
+    notify(`数据分析已复制：${data.count} 条事件，${data.summary.products.length} 个商品。`);
+  }catch(error){notify(error.message,true);}
+});
 $('unlisten')?.addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));
 $('stop').addEventListener('click',()=>{
   if(!confirm('确定停止全部自动操作和监听吗？'))return;

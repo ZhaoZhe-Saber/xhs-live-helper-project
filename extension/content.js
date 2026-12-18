@@ -256,6 +256,22 @@
     return out;
   }
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  // Second-stage data probe: pull every visible leaf text that looks like a live
+  // metric (click/pay/convert/exposure ...) so the user can copy and verify what
+  // the platform actually exposes on the current page.
+  function probeMetrics(){
+    const keys=/曝光|点击|支付|成交|转化|订单|加购|浏览|观看|在线|GMV|客单|件数|金额|成交率|点击率|支付率|UV|PV|退款|互动|点赞|评论|分享|关注|停留/;
+    const seen=new Map();
+    const nodes=[...document.body.querySelectorAll('span,div,p,td,li')].slice(0,4000);
+    for(const e of nodes){
+      if(!visible(e)||e.childElementCount)continue;
+      const t=clean(e);if(!t||t.length>60||!keys.test(t))continue;
+      const parent=clean(e.parentElement||'');
+      const text=parent&&parent.length<160?parent:t;
+      if(!seen.has(text))seen.set(text,{text,tag:e.tagName.toLowerCase()});
+    }
+    return [...seen.values()].slice(0,120);
+  }
   async function ensureLotteryFilter(panel){
     if(!panel)return false;
     const candidates=[...panel.querySelectorAll('label,[role="radio"],.d-radio,button,span,div')].filter(visible);
@@ -450,6 +466,7 @@
     if(m.type==='stop'){armed=null;cancelEpoch++;watching=false;stopHeartbeat();stopPort();reply({ok:true});return;}
     (async()=>{
       if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};
+      if(m.type==='data-probe')return {ok:true,at:Date.now(),rows:probeMetrics()};
       if(m.type==='explain-state')return {ok:true,rows:rows().map(row=>{const p=rowData(row),b=buttons(row);return {id:p.id,seq:p.seq,explaining:b.explain.some(explaining)};}).filter(x=>x.explaining)};
       if(m.type==='lottery-config'){
         const panel=findLotteryPanel();

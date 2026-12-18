@@ -1,8 +1,8 @@
-import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
-const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{}};
+const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[]};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
@@ -72,12 +72,25 @@ async function init(){
   return initialized;
 }
 let saveTail=Promise.resolve();
-const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger}}));return saveTail;};
+const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger,analytics:state.analytics}}));return saveTail;};
 const serial=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
 async function log(text,level='info'){
   const now=Date.now(),last=state.logs[0];
   if(last&&last.text===text&&now-last.at<8000){last.at=now;last.count=(last.count||1)+1;await save();return;}
   state.logs.unshift({at:now,text,level,count:1});if(state.logs.length>2000)state.logs=state.logs.slice(0,2000);state.runtime.status=text;await save();
+}
+// Second-stage analytics: append-only event stream for explain/card/switch/lottery/platform.
+// Kept in storage.local with a cap; aggregates are computed on demand in core.js.
+function recordAnalytics(event){
+  if(!state)return;
+  state.analytics.push({at:Date.now(),...event});
+  if(state.analytics.length>5000)state.analytics=state.analytics.slice(-5000);
+  void save();
+}
+function recordExplainEnd(product){
+  if(!product?.id)return;
+  const open=state.analytics.findLast(e=>e.type==='explain-start'&&e.id===product.id&&!e.closed);
+  if(open){open.closed=true;recordAnalytics({type:'explain-end',id:product.id,seq:product.seq,name:product.name,startedAt:open.at,durationMs:Date.now()-open.at});}
 }
 async function message(tab,m){if(tab==null)return null;return chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0}).catch(()=>null);}
 async function lotteryNewTab(before,entry){
@@ -151,7 +164,7 @@ async function shutdown(reason='所有自动操作已停止。',quiet=false,pres
   wantListening=false;audioRecoveryAttempts=0;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}
   epoch++;q.stop();stopCardLoop();voiceSnapshot=null;
   if(!preserveCapture){pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}}
-  if(!state)return;const r=state.runtime;r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
+  if(!state)return;const r=state.runtime;if(r.current)recordExplainEnd(r.current);r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await stopAudio();
   for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');if(!quiet)await log(reason,'warn');void saveRuntime();
@@ -292,6 +305,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
       if(liveLottery&&res&&!res.ok&&!res.uncertain&&!res.dry){const direct=await lotteryNewTab(beforeTabs,entry);if(direct)res=direct;}
       entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
+      recordAnalytics({type:'lottery',status:entry.status,scheduledAt:entry.at,clickedAt:res?.clickedAt,message:entry.message});
       if(!res||res.uncertain){await log('抽奖结果不明：只停止本次抽奖，语音和弹卡继续；请人工检查，程序不重试。','warn');return res;}
     }finally{r.pageLock=null;}
   }
@@ -312,7 +326,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(res.waiting){
     if(task.kind==='card'){
       cardMisses=0;
-      if(res.reason==='explain-ended'){q.current=null;r.current=null;stopCardLoop();void saveRuntime();await log('该商品已结束讲解，停止循环弹卡。');}
+      if(res.reason==='explain-ended'){recordExplainEnd(q.current||task.product);q.current=null;r.current=null;stopCardLoop();void saveRuntime();await log('该商品已结束讲解，停止循环弹卡。');}
     }
     return res;
   }
@@ -325,15 +339,19 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(res.dry){await log(res.message||`试运行：应讲解${task.product.seq}号；未点击。`);return res;}
   if(res.ok){
     if(task.kind==='switch'){
+      if(r.current&&(r.current.id!==task.product.id||r.current.seq!==task.product.seq))recordExplainEnd(r.current);
       r.current=task.product;
       r.lastProductClick={seq:task.product.seq,at:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt};
       r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=res.clickedAt+18000;
       await log(`已点击讲解${task.product.seq}号，开始循环弹卡。`);
       startCardLoop();
+      recordAnalytics({type:'switch',id:task.product.id,seq:task.product.seq,name:task.product.name,clickedAt:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt});
+      recordAnalytics({type:'explain-start',id:task.product.id,seq:task.product.seq,name:task.product.name,manual:false});
       void saveRuntime();
     }else if(task.kind==='card'){
       lastCardClick=res.clickedAt||Date.now();nextCardAt=lastCardClick+18000;r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
       if(r.cardClicks===1||r.cardClicks%20===0)await log(`已弹卡${task.product.seq}号（本商品第${r.cardClicks}次）。`);
+      recordAnalytics({type:'card',id:task.product.id,seq:task.product.seq,name:task.product.name,count:r.cardClicks});
     }
   }else if(task.kind==='card'&&res.transient){
     cardMisses++;
@@ -355,9 +373,11 @@ async function adoptManualExplain(){
   const p=(r.products||[]).find(product=>product.id===row.id||product.seq===row.seq);
   if(!p||!p.id||!Number.isInteger(p.seq))return;
   if(q.current?.id===p.id&&q.current?.seq===p.seq)return;
+  if(r.current)recordExplainEnd(r.current);
   r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
   q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;
   startCardLoop();
+  recordAnalytics({type:'explain-start',id:p.id,seq:p.seq,name:p.name,manual:true});
   void log(`检测到讲解${p.seq}号，18秒后开始弹卡循环。`);
 }
 async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<1000)return;lastTickAt=Date.now();tickBusy=true;try{
@@ -703,6 +723,17 @@ async function dispatchAction(m){await init();switch(m.type){
     const r=state.runtime;
     const ledger=Object.values(state.ledger).map(({key,...record})=>record);
     return {exportedAt:new Date().toISOString(),mode:r.liveWrites?.products||r.liveWrites?.lottery?'本场自动操作':'试运行',logs:state.logs,ledger,next:nextSlots(state.rules),live:{control:r.control?.live,screen:r.screen?.live},products:r.productRead,listen:{active:r.listening,phase:r.audioPhase},audio:r.audioStats,recognition:r.recognition,voiceDiagnostics:r.voiceDiagnostics||[],lastCommand:r.lastCommand&&{type:r.lastCommand.type,at:r.lastCommand.at},lastProductClick:r.lastProductClick,model:r.model,automation:{products:!!r.liveWrites?.products,lottery:!!r.liveWrites?.lottery}};
+  }
+  case 'data-probe':{
+    const tab=await pickTab('control');
+    const res=await message(tab,{type:'data-probe'});
+    if(!res?.ok)throw Error('数据探测失败，请确认中控页面已打开。');
+    recordAnalytics({type:'platform',rows:res.rows});
+    return {ok:true,at:res.at,rows:res.rows};
+  }
+  case 'analytics':{
+    const events=state.analytics||[];
+    return {ok:true,count:events.length,summary:summarizeAnalytics(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}
