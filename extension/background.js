@@ -1,7 +1,7 @@
 import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
-let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0;
+let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[]};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null, lastAudioTickAt=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
@@ -403,6 +403,27 @@ async function adoptManualExplain(){
   recordAnalytics({type:'explain-start',id:p.id,seq:p.seq,name:p.name,manual:true});
   void log(`检测到讲解${p.seq}号，18秒后开始弹卡循环。`);
 }
+async function probePlatform(force=false){
+  if(platformProbePending||!state?.runtime?.enabled||!state.runtime.session)return;
+  if(!force&&Date.now()-platformProbeAt<60000)return;
+  platformProbePending=true;platformProbeAt=Date.now();
+  try{
+    for(const tab of [state.runtime.controlTab,state.runtime.screenTab]){
+      if(tab==null)continue;
+      const res=await message(tab,{type:'data-probe'});
+      if(!res?.ok)continue;
+      storePlatformProbe(res);
+    }
+  }catch{}finally{platformProbePending=false;}
+}
+function storePlatformProbe(res){
+  if(!res?.ok)return;
+  if(res.rows?.length)recordAnalytics({type:'platform',rows:res.rows});
+  for(const item of res.bySku||[]){
+    const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
+    recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:p?.name||'',metrics:item.metrics});
+  }
+}
 async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<1000)return;lastTickAt=Date.now();tickBusy=true;try{
   const version=epoch;
   const {control,screen}=await fresh();if(version!==epoch||!state.runtime.enabled)return;
@@ -424,6 +445,7 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
     else{state.runtime.listening=false;state.runtime.audioPhase=null;await log('音频通道已停止，请重新点「开始监听」授权。','warn');}
   }
   void adoptManualExplain();
+  void probePlatform();
   for(const slot of clock?.due(state.rules,Date.now())||[]){const key=state.binding.account+':'+slot.slot;if(state.ledger[key])continue;
     const record={key,at:slot.at,observedAt:Date.now(),status:slot.missed?'missed':'claimed',ruleId:slot.ruleId};state.ledger[key]=record;await save();
     if(version!==epoch||!state.runtime.enabled)return;
@@ -773,11 +795,7 @@ async function dispatchAction(m){await init();switch(m.type){
     const tab=await pickTab('control');
     const res=await message(tab,{type:'data-probe'});
     if(!res?.ok)throw Error('数据探测失败，请确认中控页面已打开。');
-    recordAnalytics({type:'platform',rows:res.rows});
-    for(const item of res.bySku||[]){
-      const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
-      recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:p?.name||'',metrics:item.metrics});
-    }
+    storePlatformProbe(res);
     return {ok:true,at:res.at,rows:res.rows,bySku:res.bySku};
   }
   case 'analytics':{
