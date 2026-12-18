@@ -238,6 +238,7 @@ $('listen').addEventListener('click',async()=>{
   }
 
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
+  if(snapshot?.runtime?.listening&&!snapshot?.acceptance?.productClicks)await act('enable-live',{products:true},'已自动开启语音控制。');
 });
 $('model').addEventListener('click',()=>void act('model',{},'模型准备已开始。'));
 $('enable-products').addEventListener('change',async e=>{

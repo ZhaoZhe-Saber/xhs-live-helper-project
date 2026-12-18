@@ -229,6 +229,14 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
     const longest=Math.max(...exact.map(hit=>hit.label.length));
     const top=exact.filter(hit=>hit.label.length===longest);
     if(new Set(top.map(hit=>hit.product.id)).size===1)return switchOf(top[0],s,list);
+    // Duplicate-named products (the live host adds variants with the same core
+    // name) are common. Voice cannot name the difference, so choose the newest
+    // valid sequence; saying an explicit number still selects the older one.
+    const names=new Set(top.map(hit=>normalize(hit.product.mainAlias||hit.product.name)));
+    if(names.size===1){
+      const pick=top.slice().sort((a,b)=>(b.product.seq||0)-(a.product.seq||0))[0];
+      return switchOf(pick,s,list);
+    }
     return {type:'none',reason:'ambiguous',text:s,candidates:top.slice(0,3)};
   }
   const bareNumber=bareSequenceNumber(target);
@@ -425,7 +433,16 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
     return {type:'none',reason:mentioned?'statement':'no-match',text};
   }
   if(!hits.length)return {type:'none',reason:mentioned?'statement':'no-match',text};
-  if(hits.length>1&&hits[0].score-hits[1].score<.08)return {type:'none',reason:'ambiguous',text,candidates:hits.slice(0,3)};
+  if(hits.length>1&&hits[0].score-hits[1].score<.08){
+    const tied=hits.filter(hit=>hits[0].score-hit.score<.08);
+    const names=new Set(tied.map(hit=>normalize(hit.product.mainAlias||hit.product.name)));
+    if(names.size===1){
+      const pick=tied.slice().sort((a,b)=>(b.product.seq||0)-(a.product.seq||0))[0];
+      const {id,seq,name}=pick.product;
+      if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:pick.score,mode:pick.mode};
+    }
+    return {type:'none',reason:'ambiguous',text,candidates:hits.slice(0,3)};
+  }
   const hit=hits[0],{id,seq,name}=hit.product;
   if(!id||!Number.isInteger(seq)||seq<1||!name)return {type:'none',reason:'incomplete-product',text};
   if((products||[]).some(p=>p!==hit.product&&p.id&&Number.isInteger(p.seq)&&p.seq>0&&(p.id===id||p.seq===seq)))return {type:'none',reason:'ambiguous',text};

@@ -371,6 +371,14 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     cardMisses++;
     if(cardMisses>12){q.current=null;r.current=null;stopCardLoop();await log('弹卡按钮连续异常，已停止该商品循环；语音监听不受影响。','warn');}
     else await log(`等待弹卡按钮（${res.message||'页面暂时不可用'}）。`,'warn');
+  }else if(task.kind==='card'){
+    // A card click can be cancelled by a new voice switch or by the lottery
+    // lock. That is an ordinary pre-emption, never a reason to stop listening.
+    const keepForLottery=Boolean(q.pendingLottery);
+    if(!keepForLottery&&q.current?.id===task.product.id&&q.current?.seq===task.product.seq){q.current=null;r.current=null;void saveRuntime();}
+    stopCardLoop();
+    await log(res?.uncertain?`${task.product.seq}号弹卡结果未确认（${res.message||'页面状态变化'}）；${keepForLottery?'抽奖结束后自动恢复弹卡，监听继续。':'已停止该商品循环，监听继续。'}`:`${task.product.seq}号弹卡未执行（${res?.message||'页面异常'}）；${keepForLottery?'抽奖结束后自动恢复弹卡，监听继续。':'已停止该商品循环，监听继续。'}`,'warn');
+    return {...res,ok:false,skipped:true};
   }else await shutdown(res?.message||'页面异常，已停止全部任务。');
   return res;
 });}catch(e){

@@ -16,7 +16,7 @@ test('主简称参与口令解析与文字预览',()=>{
   assert.equal(parseCommand('换到菱花烬语',mainAliasProducts,{preview:true}).product?.id,'silver19');
 });
 test('主简称参与近似匹配',()=>{const r=matchProductText('换菱花尽语',mainAliasProducts);assert.equal(r.type,'switch');assert.equal(r.product.id,'silver19');assert.ok(['exact','near','pinyin'].includes(r.mode));});
-test('主简称重复仍判歧义',()=>{const dup=[{seq:1,id:'a',name:'甲',mainAlias:'小雏菊',aliases:[]},{seq:2,id:'b',name:'乙',mainAlias:'小雏菊',aliases:[]}];assert.equal(parseCommand('换到小雏菊',dup).reason,'ambiguous');assert.equal(matchProductText('换到小雏菊',dup).reason,'ambiguous');});
+test('主简称重复取最新编号',()=>{const dup=[{seq:1,id:'a',name:'甲',mainAlias:'小雏菊',aliases:[]},{seq:2,id:'b',name:'乙',mainAlias:'小雏菊',aliases:[]}];assert.equal(parseCommand('换到小雏菊',dup).product?.seq,2);assert.equal(matchProductText('换到小雏菊',dup).product?.seq,2);});
 test('RORF核心词简称提取',()=>{
   assert.equal(suggestAliases('RORF·浅翠心屿爱心轻奢气质感镂空镶钻毛衣链女款精致小巧百搭通勤首饰')[0],'浅翠心屿');
   assert.equal(suggestAliases('RORF·秋日小雏菊轻奢气质感复古雏菊耳钉女款精致小巧百搭耳饰')[0],'秋日小雏菊');
@@ -216,3 +216,5 @@ test('分析CSV导出',()=>{const events=[{at:1,type:'explain-start',seq:4,id:'a
 test('平台SKU指标并入汇总',()=>{const events=[{at:1,type:'platform-sku',seq:4,id:'a',name:'星坠织纹',metrics:{click:1200,exposure:8000}},{at:2,type:'platform-sku',seq:4,id:'a',name:'星坠织纹',metrics:{click:1234,amount:99}}];const s=summarizeAnalytics(events);assert.equal(s.products[0].platform.click,1234);assert.equal(s.products[0].platform.exposure,8000);assert.equal(s.products[0].platform.amount,99);const csv=analyticsCsv(events);assert.ok(csv.includes('点击次数'));assert.ok(csv.includes('1234'));});
 
 test('爆款判定分级',()=>{const events=[{at:1,type:'explain-start',seq:1,id:'a',name:'甲'},{at:2,type:'explain-end',seq:1,id:'a',name:'甲',durationMs:600000},{at:3,type:'explain-start',seq:2,id:'b',name:'乙'},{at:4,type:'explain-end',seq:2,id:'b',name:'乙',durationMs:60000},{at:5,type:'platform-sku',seq:1,id:'a',name:'甲',metrics:{click:5000,amount:999}}];const hot=classifyHotProducts(summarizeAnalytics(events));assert.equal(hot.products[0].id,'a');assert.equal(hot.products[0].level,'hot');assert.equal(hot.products[1].level,'potential');const csv=analyticsCsv(events);assert.ok(csv.includes('判定'));assert.ok(csv.includes('爆款'));});
+
+test('同名新品默认取最大编号',()=>{const p=[{seq:126,id:'old',name:'RORF·波点蝴蝶结复古珍珠耳钉',mainAlias:'波点蝴蝶结',aliases:[]},{seq:127,id:'new',name:'RORF·波点蝴蝶结珍珠耳钉女',mainAlias:'波点蝴蝶结',aliases:[]}];const r=parseCommand('换到播点蝴蝶结',p,{strictTrigger:true});assert.equal(r.product?.seq,127);assert.equal(parseCommand('换到126号',p,{strictTrigger:true}).product.seq,126);});
