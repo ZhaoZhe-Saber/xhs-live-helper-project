@@ -498,7 +498,7 @@ async function voice(text,recognizedAt,partial=false){
   if(cmd.type==='switch'){
     r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
   }else if(cmd.type==='none'&&(hasTrigger||carry)){
-    r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:cmd.reason||'',hint:commandHint(cmd)}].slice(-20);
+    r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:cmd.reason||'',hint:commandHint(cmd),candidates:(cmd.candidates||[]).slice(0,3).map(c=>({seq:c.product?.seq??null,name:c.product?.mainAlias||c.product?.name||'',score:c.score??null,label:c.label||''}))}].slice(-20);
   }
   if(cmd.type==='none'){
     if(!partial&&(hasTrigger||carry))await log(`语音未命中：${text} → ${cmd.reason||commandHint(cmd)}`,'warn');
