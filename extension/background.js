@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0;
@@ -565,7 +565,8 @@ async function dispatchAction(m){await init();switch(m.type){
       if(url.pathname==='/iframe/live_screen/operation')page='screen';
     }
     const analytics=summarizeAnalytics(state.analytics||[]);
-    return {...state,page,runtime:{...state.runtime,captureReady:Boolean((pendingCapture&&pendingCapture.tabId===state.runtime.screenTab)||capturePromise)},analytics:{count:analytics.count,totals:analytics.totals,products:analytics.products.slice(0,8)},acceptance:{...accepted,productClicks:!!state.runtime.liveWrites?.products,lotteryClicks:!!state.runtime.liveWrites?.lottery},next:nextSlots(state.rules)};
+    const hot=classifyHotProducts(analytics);
+    return {...state,page,runtime:{...state.runtime,captureReady:Boolean((pendingCapture&&pendingCapture.tabId===state.runtime.screenTab)||capturePromise)},analytics:{count:analytics.count,totals:analytics.totals,products:hot.products.slice(0,8)},acceptance:{...accepted,productClicks:!!state.runtime.liveWrites?.products,lotteryClicks:!!state.runtime.liveWrites?.lottery},next:nextSlots(state.rules)};
   }
   case 'bind':await bind();break;
   case 'verify':await verify(m.consent);break;
@@ -738,7 +739,7 @@ async function dispatchAction(m){await init();switch(m.type){
   }
   case 'analytics':{
     const events=state.analytics||[];
-    return {ok:true,count:events.length,summary:summarizeAnalytics(events),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),csv:analyticsCsv(events),recent:events.slice(-200)};
+    return {ok:true,count:events.length,summary:summarizeAnalytics(events),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}

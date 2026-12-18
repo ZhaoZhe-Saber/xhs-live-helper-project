@@ -508,12 +508,29 @@ export function aggregateAnalytics(events,bucket='day'){
 }
 export function analyticsCsv(events){
   const summary=summarizeAnalytics(events);
-  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,点击次数,曝光次数,支付金额,首次时间,最近时间'];
-  for(const p of summary.products){
-    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,p.platform?.click??'',p.platform?.exposure??'',p.platform?.amount??'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
+  const hot=classifyHotProducts(summary);
+  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,点击次数,曝光次数,支付金额,热度分,判定,首次时间,最近时间'];
+  for(const p of hot.products){
+    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,p.platform?.click??'',p.platform?.exposure??'',p.platform?.amount??'',p.hotScore.toFixed(1),p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
   }
   lines.push(`总计,,${summary.products.length} 个商品,${summary.totals.explainStarts},${(summary.totals.explainDurationMs/1000).toFixed(1)},${summary.totals.cardClicks},${summary.totals.switches},,,,`);
   return lines.join('\n');
+}
+// Hot product scoring: content behavior is always available; platform click/pay
+// raise the score when present. Levels are relative (top 20% hot, next 30%
+// potential) so the rule stays meaningful as the product list grows.
+export function classifyHotProducts(summary){
+  const rows=(summary?.products||[]).map(p=>{
+    const hasPlatform=Object.keys(p.platform||{}).length>0;
+    const score=(p.explainCount||0)+(p.explainDurationMs||0)/60000*1.2+(p.cardClicks||0)*0.1+(p.switches||0)*0.5+(hasPlatform?((p.platform.click||0)*0.001+(p.platform.amount||0)*0.1+(p.platform.orders||0)*0.5):0);
+    return {...p,platform:p.platform||{},hotScore:Math.round(score*100)/100,level:''};
+  }).sort((a,b)=>b.hotScore-a.hotScore);
+  const hotN=Math.max(1,Math.round(rows.length*0.2)),potN=Math.max(1,Math.round(rows.length*0.3));
+  rows.forEach((p,i)=>{
+    if(i<hotN)p.level='hot';
+    else if(i<hotN+potN&&rows.length>1)p.level='potential';
+  });
+  return {products:rows,totals:summary?.totals||{},count:summary?.count||0};
 }
 export class Clock{
   constructor(now){this.last=now;}

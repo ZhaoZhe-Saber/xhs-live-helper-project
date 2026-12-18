@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,suggestAliases,suggestAliasInfo,aliasConflicts,summarizeAnalytics,aggregateAnalytics,analyticsCsv} from '../extension/core.js';
+import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,suggestAliases,suggestAliasInfo,aliasConflicts,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from '../extension/core.js';
 const products=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',aliases:['银链','复古银链']},{seq:35,id:'ear35',name:'复古耳环',aliases:['耳环']}];
 for(const[s,v]of Object.entries({'十九':19,'三十五':35,'一百零二':102,'二〇二':202,'两百':200,'19':19,'十':10,'九百九十九':999}))test('数字 '+s,()=>assert.equal(chineseNumber(s),v));
 for(const text of ['换到19号','换到十九号','换到银链','换到复古银链'])test('有效口令 '+text,()=>assert.equal(parseCommand(text,products).product?.id,'silver19'));
@@ -214,3 +214,5 @@ test('按天周月聚合',()=>{const day=86400000;const events=[{at:Date.parse('
 test('分析CSV导出',()=>{const events=[{at:1,type:'explain-start',seq:4,id:'a',name:'星坠织纹'},{at:2001,type:'explain-end',seq:4,id:'a',name:'星坠织纹',durationMs:2000}];const csv=analyticsCsv(events);assert.ok(csv.includes('商品ID,序号'));assert.ok(csv.includes('星坠织纹'));assert.ok(csv.includes('2.0'));});
 
 test('平台SKU指标并入汇总',()=>{const events=[{at:1,type:'platform-sku',seq:4,id:'a',name:'星坠织纹',metrics:{click:1200,exposure:8000}},{at:2,type:'platform-sku',seq:4,id:'a',name:'星坠织纹',metrics:{click:1234,amount:99}}];const s=summarizeAnalytics(events);assert.equal(s.products[0].platform.click,1234);assert.equal(s.products[0].platform.exposure,8000);assert.equal(s.products[0].platform.amount,99);const csv=analyticsCsv(events);assert.ok(csv.includes('点击次数'));assert.ok(csv.includes('1234'));});
+
+test('爆款判定分级',()=>{const events=[{at:1,type:'explain-start',seq:1,id:'a',name:'甲'},{at:2,type:'explain-end',seq:1,id:'a',name:'甲',durationMs:600000},{at:3,type:'explain-start',seq:2,id:'b',name:'乙'},{at:4,type:'explain-end',seq:2,id:'b',name:'乙',durationMs:60000},{at:5,type:'platform-sku',seq:1,id:'a',name:'甲',metrics:{click:5000,amount:999}}];const hot=classifyHotProducts(summarizeAnalytics(events));assert.equal(hot.products[0].id,'a');assert.equal(hot.products[0].level,'hot');assert.equal(hot.products[1].level,'potential');const csv=analyticsCsv(events);assert.ok(csv.includes('判定'));assert.ok(csv.includes('爆款'));});
