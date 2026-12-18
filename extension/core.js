@@ -472,6 +472,47 @@ export function summarizeAnalytics(events){
   const products=[...rows.values()].sort((a,b)=>b.explainDurationMs-a.explainDurationMs||b.cardClicks-a.cardClicks);
   return {products,totals,count:(events||[]).length};
 }
+function bucketKey(at,bucket='day'){
+  const d=new Date(Number(at)+8*3600000);
+  if(bucket==='week'){
+    const day=(d.getUTCDay()+6)%7;
+    return 'W'+new Date(d.getTime()-day*86400000).toISOString().slice(0,10);
+  }
+  return bucket==='month'?d.toISOString().slice(0,7):d.toISOString().slice(0,10);
+}
+export function aggregateAnalytics(events,bucket='day'){
+  const map=new Map();
+  for(const e of events||[]){
+    if(!e||!Number.isFinite(e.at))continue;
+    const key=bucketKey(e.at,bucket);
+    let b=map.get(key);
+    if(!b){b={bucket:key,explainStarts:0,explainDurationMs:0,cardClicks:0,switches:0,network:0,products:{}};map.set(key,b);}
+    if(e.type==='explain-start')b.explainStarts++;
+    if(e.type==='explain-end')b.explainDurationMs+=Number(e.durationMs)||0;
+    if(e.type==='card')b.cardClicks++;
+    if(e.type==='switch')b.switches++;
+    if(e.type==='network')b.network++;
+    if(e.type==='platform')continue;
+    if(e.type==='lottery')continue;
+    if(!e.id||!Number.isInteger(e.seq))continue;
+    let p=b.products[e.id];
+    if(!p){p={seq:e.seq,name:e.name||'',explainStarts:0,explainDurationMs:0,cardClicks:0,switches:0};b.products[e.id]=p;}
+    if(e.type==='explain-start')p.explainStarts++;
+    if(e.type==='explain-end')p.explainDurationMs+=Number(e.durationMs)||0;
+    if(e.type==='card')p.cardClicks++;
+    if(e.type==='switch')p.switches++;
+  }
+  return [...map.values()].sort((a,b)=>a.bucket.localeCompare(b.bucket)).map(b=>({...b,products:Object.values(b.products).sort((a,b)=>b.explainDurationMs-a.explainDurationMs||b.cardClicks-a.cardClicks)}));
+}
+export function analyticsCsv(events){
+  const summary=summarizeAnalytics(events);
+  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,首次时间,最近时间'];
+  for(const p of summary.products){
+    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
+  }
+  lines.push(`总计,,${summary.products.length} 个商品,${summary.totals.explainStarts},${(summary.totals.explainDurationMs/1000).toFixed(1)},${summary.totals.cardClicks},${summary.totals.switches},,`);
+  return lines.join('\n');
+}
 export class Clock{
   constructor(now){this.last=now;}
   due(rules,now){const before=this.last;this.last=now;if(now<before)return [];

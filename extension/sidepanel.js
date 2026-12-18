@@ -266,8 +266,8 @@ $('copy-analytics').addEventListener('click',async event=>{
   event.preventDefault();event.stopPropagation();
   try{
     const data=await call('analytics');
-    await copyText(JSON.stringify(data,null,2));
-    notify(`数据分析已复制：${data.count} 条事件，${data.summary.products.length} 个商品。`);
+    await copyText(data.csv||'');
+    notify(`数据分析已复制（CSV）：${data.count} 条事件，${data.summary.products.length} 个商品。可直接粘贴到 Excel。`);
   }catch(error){notify(error.message,true);}
 });
 $('unlisten')?.addEventListener('click',()=>void act('unlisten',{},'已停止监听。'));

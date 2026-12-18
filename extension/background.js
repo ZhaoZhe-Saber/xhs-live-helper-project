@@ -1,7 +1,7 @@
-import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
-let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0;
+let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0;
 const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[]};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
@@ -108,7 +108,7 @@ async function lotteryNewTab(before,entry){
   }
   return null;
 }
-async function attach(tab){await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});}
+async function attach(tab){await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});try{await chrome.scripting.executeScript({target:{tabId:tab},files:['network-capture.js'],world:'MAIN'});}catch{}}
 async function snap(tab,full=false,lottery=false){const r=await message(tab,{type:'snapshot',full,lottery});return r?.ok?r.data:null;}
 async function currentTab(){
   const active=(await chrome.tabs.query({active:true,currentWindow:true}))[0];
@@ -733,7 +733,7 @@ async function dispatchAction(m){await init();switch(m.type){
   }
   case 'analytics':{
     const events=state.analytics||[];
-    return {ok:true,count:events.length,summary:summarizeAnalytics(events),recent:events.slice(-200)};
+    return {ok:true,count:events.length,summary:summarizeAnalytics(events),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}
@@ -743,6 +743,19 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
   if(ui&&m.type==='unlisten'){wantListening=false;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。','info','manual');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
+  if(m.type==='network-metric'){
+    void init().then(()=>{
+      if(!state)return;
+      const metrics=(m.metrics||[]).slice(0,60);
+      if(!metrics.length)return;
+      const key=String(m.url||'')+'|'+metrics.slice(0,20).map(x=>x.k).join('|');
+      const now=Date.now();
+      if(key===networkLastKey&&now-networkLastAt<60000)return;
+      networkLastKey=key;networkLastAt=now;
+      recordAnalytics({type:'network',url:String(m.url||''),kind:m.kind||'',metrics});
+    });
+    reply({ok:true});return true;
+  }
   if(m.type==='products-changed'){
     const tab=sender.tab?.id;
     void init().then(async()=>{
