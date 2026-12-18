@@ -108,7 +108,16 @@ async function lotteryNewTab(before,entry){
   }
   return null;
 }
-async function attach(tab){await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});try{await chrome.scripting.executeScript({target:{tabId:tab},files:['network-capture.js'],world:'MAIN'});}catch{}}
+async function attach(tab){
+  const alive=await message(tab,{type:'ping'});
+  if(alive?.ok)return;
+  try{await chrome.scripting.executeScript({target:{tabId:tab},func:()=>{try{delete globalThis.__QF_HELPER__;}catch{}},world:'ISOLATED'});}catch{}
+  await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});
+  try{
+    await chrome.scripting.executeScript({target:{tabId:tab},func:()=>{try{delete globalThis.__QF_NET__;}catch{}},world:'MAIN'});
+    await chrome.scripting.executeScript({target:{tabId:tab},files:['network-capture.js'],world:'MAIN'});
+  }catch{}
+}
 async function snap(tab,full=false,lottery=false){const r=await message(tab,{type:'snapshot',full,lottery});return r?.ok?r.data:null;}
 async function currentTab(){
   const active=(await chrome.tabs.query({active:true,currentWindow:true}))[0];
