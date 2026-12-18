@@ -293,7 +293,7 @@
     for(let i=0;i<metric.rows.length;i++){
       const mrow=metric.rows[i],lrow=left===metric?mrow:left.rows[i];if(!lrow)continue;
       const ltext=lrow.join(' ');
-      const seqText=li.seq>=0?lrow[li.seq]:'';const seqMatch=String(seqText).match(/\d{1,4}/)||ltext.match(/(?:^|\s)(\d{1,4})(?:\s|$)/);
+      const seqText=li.seq>=0?lrow[li.seq]:'';const seqMatch=String(seqText).match(/(\d{1,4})/)||ltext.match(/(?:^|\s)(\d{1,4})(?:\s|$)/);
       const idMatch=ltext.match(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{6,80})/);
       if(!seqMatch||!idMatch)continue;
       const metrics={};
