@@ -730,7 +730,11 @@ async function dispatchAction(m){await init();switch(m.type){
     const res=await message(tab,{type:'data-probe'});
     if(!res?.ok)throw Error('数据探测失败，请确认中控页面已打开。');
     recordAnalytics({type:'platform',rows:res.rows});
-    return {ok:true,at:res.at,rows:res.rows};
+    for(const item of res.bySku||[]){
+      const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
+      recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:p?.name||'',metrics:item.metrics});
+    }
+    return {ok:true,at:res.at,rows:res.rows,bySku:res.bySku};
   }
   case 'analytics':{
     const events=state.analytics||[];

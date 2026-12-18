@@ -270,7 +270,25 @@
       const text=parent&&parent.length<160?parent:t;
       if(!seen.has(text))seen.set(text,{text,tag:e.tagName.toLowerCase()});
     }
-    return [...seen.values()].slice(0,120);
+    const number=v=>{if(v==null||v==='')return null;const n=parseFloat(String(v).replace(/,/g,'').replace(/[，,]/g,''));if(!Number.isFinite(n))return null;const mult=/(万|w)/i.test(String(v))?10000:/(千|k)/i.test(String(v))?1000:/(亿)/i.test(String(v))?1e8:1;return Math.round(n*mult);};
+    const bySku=[];
+    for(const row of rows()){
+      const p=rowData(row);
+      if(!p.seq||!p.id)continue;
+      const text=clean(row);
+      if(!text)continue;
+      const metrics={};
+      const grab=(re,key)=>{const m=text.match(re);if(m)metrics[key]=number(m[1]);};
+      grab(/点击(?:次数)?\s*[:：]?\s*([\d.,]+(?:万|千|亿)?)/,'click');
+      grab(/曝光(?:次数)?\s*[:：]?\s*([\d.,]+(?:万|千|亿)?)/,'exposure');
+      grab(/(?:支付|成交)金额\s*[:：]?\s*([\d.,]+(?:万|千|亿)?)/,'amount');
+      grab(/(?:支付|成交)件数\s*[:：]?\s*([\d.,]+(?:万|千|亿)?)/,'paidItems');
+      grab(/订单(?:数|量)?\s*[:：]?\s*([\d.,]+(?:万|千|亿)?)/,'orders');
+      grab(/加购(?:人数)?\s*[:：]?\s*([\d.,]+(?:万|千|亿)?)/,'addCart');
+      const found=Object.entries(metrics).filter(([k,v])=>v!=null);
+      if(found.length)bySku.push({seq:p.seq,id:p.id,metrics:Object.fromEntries(found)});
+    }
+    return {rows:[...seen.values()].slice(0,120),bySku};
   }
   async function ensureLotteryFilter(panel){
     if(!panel)return false;
@@ -466,7 +484,7 @@
     if(m.type==='stop'){armed=null;cancelEpoch++;watching=false;stopHeartbeat();stopPort();reply({ok:true});return;}
     (async()=>{
       if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};
-      if(m.type==='data-probe')return {ok:true,at:Date.now(),rows:probeMetrics()};
+      if(m.type==='data-probe'){const probe=probeMetrics();return {ok:true,at:Date.now(),rows:probe.rows,bySku:probe.bySku};}
       if(m.type==='explain-state')return {ok:true,rows:rows().map(row=>{const p=rowData(row),b=buttons(row);return {id:p.id,seq:p.seq,explaining:b.explain.some(explaining)};}).filter(x=>x.explaining)};
       if(m.type==='lottery-config'){
         const panel=findLotteryPanel();

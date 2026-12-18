@@ -167,7 +167,8 @@ function renderAnalytics(){
   wrap.replaceChildren(...box.products.map(p=>{
     const line=document.createElement('div');
     line.className='analytics-row';
-    line.textContent=`${p.seq}号 ${p.name||''} · 讲解${p.explainCount}次 ${fmt(p.explainDurationMs)} · 弹卡${p.cardClicks}次 · 语音${p.switches}次`;
+    const plat=Object.entries(p.platform||{}).filter(([k,v])=>Number.isFinite(v)).map(([k,v])=>`${k==='click'?'点击':k==='exposure'?'曝光':k==='amount'?'支付金额':k==='paidItems'?'支付件数':k==='orders'?'订单':k==='addCart'?'加购':k}${v}`).join(' · ');
+    line.textContent=`${p.seq}号 ${p.name||''} · 讲解${p.explainCount}次 ${fmt(p.explainDurationMs)} · 弹卡${p.cardClicks}次 · 语音${p.switches}次${plat?` · ${plat}`:''}`;
     return line;
   }));
 }

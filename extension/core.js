@@ -451,23 +451,25 @@ export const nextSlots=(rules,now=Date.now())=>occurrences(rules,now,now+8*86400
 // summary and totals. explain-end events already carry durationMs from
 // background pairing, so aggregation stays O(n) and side-effect free.
 export function summarizeAnalytics(events){
-  const rows=new Map(),totals={explainStarts:0,explainEnds:0,explainDurationMs:0,cardClicks:0,switches:0,platform:0,lottery:{}};
+  const rows=new Map(),totals={explainStarts:0,explainEnds:0,explainDurationMs:0,cardClicks:0,switches:0,platform:0,platformSku:0,lottery:{}};
   for(const e of events||[]){
     if(e.type==='explain-start')totals.explainStarts++;
     if(e.type==='explain-end'){totals.explainEnds++;totals.explainDurationMs+=Number(e.durationMs)||0;}
     if(e.type==='card')totals.cardClicks++;
     if(e.type==='switch')totals.switches++;
     if(e.type==='platform')totals.platform++;
+    if(e.type==='platform-sku')totals.platformSku++;
     if(e.type==='lottery'){totals.lottery[e.status]=(totals.lottery[e.status]||0)+1;continue;}
     const seq=e.seq,id=e.id;
     if(!Number.isInteger(seq)||!id)continue;
     let row=rows.get(id);
-    if(!row){row={seq,id,name:e.name||'',explainCount:0,explainDurationMs:0,cardClicks:0,switches:0,firstAt:e.at,lastAt:e.at};rows.set(id,row);}
+    if(!row){row={seq,id,name:e.name||'',explainCount:0,explainDurationMs:0,cardClicks:0,switches:0,platform:{},firstAt:e.at,lastAt:e.at};rows.set(id,row);}
     row.lastAt=Math.max(row.lastAt,e.at||0);
     if(e.type==='explain-start')row.explainCount++;
     if(e.type==='explain-end')row.explainDurationMs+=Number(e.durationMs)||0;
     if(e.type==='card')row.cardClicks++;
     if(e.type==='switch')row.switches++;
+    if(e.type==='platform-sku')for(const [k,v] of Object.entries(e.metrics||{}))if(Number.isFinite(v))row.platform[k]=v;
   }
   const products=[...rows.values()].sort((a,b)=>b.explainDurationMs-a.explainDurationMs||b.cardClicks-a.cardClicks);
   return {products,totals,count:(events||[]).length};
@@ -506,11 +508,11 @@ export function aggregateAnalytics(events,bucket='day'){
 }
 export function analyticsCsv(events){
   const summary=summarizeAnalytics(events);
-  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,首次时间,最近时间'];
+  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,点击次数,曝光次数,支付金额,首次时间,最近时间'];
   for(const p of summary.products){
-    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
+    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,p.platform?.click??'',p.platform?.exposure??'',p.platform?.amount??'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
   }
-  lines.push(`总计,,${summary.products.length} 个商品,${summary.totals.explainStarts},${(summary.totals.explainDurationMs/1000).toFixed(1)},${summary.totals.cardClicks},${summary.totals.switches},,`);
+  lines.push(`总计,,${summary.products.length} 个商品,${summary.totals.explainStarts},${(summary.totals.explainDurationMs/1000).toFixed(1)},${summary.totals.cardClicks},${summary.totals.switches},,,,`);
   return lines.join('\n');
 }
 export class Clock{
