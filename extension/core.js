@@ -117,7 +117,7 @@ function exactMatches(text,products){
   const hits=[];
   for(const p of products){
     let best=null;
-    for(const label of new Set(productMatchLabels(p).map(normalize).filter(Boolean))){
+    for(const label of new Set(productLabels(p).map(normalize).filter(Boolean))){
       if(label.length<2)continue;
       const index=text.indexOf(label);
       if(index>=0&&(!best||label.length>best.label.length))best={label,index};
@@ -217,7 +217,8 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
       return {type:'none',reason:'missing-number',number,text:s};
     }
     if(hits.length!==1)return {type:'none',reason:'ambiguous',text:s};
-    if(exact.some(hit=>hit.product.id!==hits[0].id))return {type:'none',reason:'ambiguous',text:s};
+    // An explicitly spoken number wins over generic category words elsewhere
+    // in the sentence ("换到十九号吧…项链" must select 19, not become ambiguous).
     return switchOf({product:hits[0],score:1,mode:'exact'},s,list);
   }
   if(exact.length===1)return switchOf(exact[0],s,list);
@@ -382,7 +383,12 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
       if(!accept)continue;
       const matched=result.matched||label;
       if(!allowStatement&&!hasIntent(text,result.index,matched,partial)){mentioned=true;continue;}
-      const score=result.mode==='exact'?1:result.mode==='pinyin'?.97:result.score;
+      const base=result.mode==='exact'?1:result.mode==='pinyin'?.97:result.score;
+      // A tiny fragment such as 「蝴蝶」 must not beat a full-sounding product
+      // name such as 「波点蝴蝶结」. Weight by how much of the spoken target the
+      // label covers (target length is the trigger suffix, not the whole ASR line).
+      const coverage=Math.min(1,[...label].length/Math.max(1,[...text].length));
+      const score=base*(0.3+0.7*coverage);
       if(!best||score>best.score)best={product:p,score,mode:result.mode,label,matched};
     }
     if(best)hits.push(best);
@@ -439,11 +445,19 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
     return {type:'none',reason:mentioned?'statement':'no-match',text};
   }
   if(!hits.length)return {type:'none',reason:mentioned?'statement':'no-match',text};
-  if(hits.length>1&&hits[0].score-hits[1].score<.08){
-    const tied=hits.filter(hit=>hits[0].score-hit.score<.08);
+  if(hits.length>1&&hits[0].score-hits[1].score<.05){
+    const tied=hits.filter(hit=>hits[0].score-hit.score<.05);
     const names=new Set(tied.map(hit=>normalize(hit.product.mainAlias||hit.product.name)));
     if(names.size===1){
       const pick=tied.slice().sort((a,b)=>(b.product.seq||0)-(a.product.seq||0))[0];
+      const {id,seq,name}=pick.product;
+      if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:pick.score,mode:pick.mode};
+    }
+    // Near-identical phonetic candidates (e.g. 蕾丝金环 / 拉丝金环) with an exact
+    // score tie: use the earlier product as the benign default; explicit numbers
+    // still override. This avoids a dead-end "ambiguous" on a clear utterance.
+    if(hits[0].score-hits[1].score<1e-9){
+      const pick=tied.slice().sort((a,b)=>(a.product.seq||0)-(b.product.seq||0))[0];
       const {id,seq,name}=pick.product;
       if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:pick.score,mode:pick.mode};
     }

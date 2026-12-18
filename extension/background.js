@@ -94,7 +94,7 @@ function recordExplainEnd(product){
   const open=state.analytics.findLast(e=>e.type==='explain-start'&&e.id===product.id&&!e.closed);
   if(open){open.closed=true;recordAnalytics({type:'explain-end',id:product.id,seq:product.seq,name:product.name,startedAt:open.at,durationMs:Date.now()-open.at});}
 }
-async function message(tab,m){if(tab==null)return null;return chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0}).catch(()=>null);}
+async function message(tab,m){if(tab==null)return null;try{return await chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0});}catch{return null;}}
 async function lotteryNewTab(before,entry){
   const deadline=entry.at+30000;
   for(let i=0;i<14;i++){
@@ -515,6 +515,7 @@ async function voice(text,recognizedAt,partial=false){
     return;
   }
   const numbered=/[0-9零〇一二两三四五六七八九十百千]+号/.test(cmd.text);
+  if(r.current)recordExplainEnd(r.current);
   r.current=null;
   q.switchTo({...cmd.product,permitKey,recognizedAt,trialKey:numbered?trial?.key:undefined});if(['card','switch'].includes(q.activeKind))await message(state.runtime.controlTab,{type:'stop'});void processQueue();
 }

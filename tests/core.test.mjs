@@ -220,3 +220,6 @@ test('爆款判定分级',()=>{const events=[{at:1,type:'explain-start',seq:1,id
 test('同名新品默认取最大编号',()=>{const p=[{seq:126,id:'old',name:'RORF·波点蝴蝶结复古珍珠耳钉',mainAlias:'波点蝴蝶结',aliases:[]},{seq:127,id:'new',name:'RORF·波点蝴蝶结珍珠耳钉女',mainAlias:'波点蝴蝶结',aliases:[]}];const r=parseCommand('换到播点蝴蝶结',p,{strictTrigger:true});assert.equal(r.product?.seq,127);assert.equal(parseCommand('换到126号',p,{strictTrigger:true}).product.seq,126);});
 
 test('花印鎏章不被花甸藏珠单字别名劫持',()=>{const p=[{seq:18,id:'a',name:'花甸藏珠',mainAlias:'花甸藏珠',aliases:[]},{seq:129,id:'b',name:'RORF·花印鎏章项链',mainAlias:'花印鎏章',aliases:[]}];assert.equal(parseCommand('换到花印流张这个是心上的',p,{strictTrigger:true}).product?.seq,129);assert.equal(parseCommand('换道花印流章',p,{strictTrigger:true}).product?.seq,129);assert.equal(parseCommand('换道发',p,{strictTrigger:true}).product?.seq,18);});
+
+test('明确编号优先于句中商品类目词',()=>{const p=[{seq:19,id:'a',name:'芒星圆盘',mainAlias:'芒星圆盘',aliases:['项链']},{seq:40,id:'b',name:'某项链',mainAlias:'某项链',aliases:['项链']}];assert.equal(parseCommand('这么你们要项链我来换到十九号吧这后给你达个项链去吧',p,{strictTrigger:true}).product?.seq,19);});
+test('短片段不压过长商品名',()=>{const p=[{seq:22,id:'a',name:'日落蝴蝶',mainAlias:'日落蝴蝶',aliases:[]},{seq:127,id:'b',name:'波点蝴蝶结珍珠耳钉',mainAlias:'波点蝴蝶结',aliases:[]}];assert.equal(parseCommand('来换到播点蝴蝶写我再上两堆新的',p,{strictTrigger:true}).product?.seq,127);});
