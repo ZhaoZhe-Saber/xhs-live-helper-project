@@ -112,7 +112,8 @@ async function lotteryNewTab(before,entry){
 }
 async function attach(tab){
   const alive=await message(tab,{type:'ping'});
-  if(alive?.ok)return;
+  const expected=(()=>{try{return chrome.runtime.getManifest().version;}catch{return '';}})();
+  if(alive?.ok&&alive.version===expected)return;
   try{await chrome.scripting.executeScript({target:{tabId:tab},func:()=>{try{delete globalThis.__QF_HELPER__;}catch{}},world:'ISOLATED'});}catch{}
   await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});
   try{
@@ -474,6 +475,8 @@ async function voice(text,recognizedAt,partial=false){
   if(partial)return;
   if(cmd.type==='switch'){
     r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
+  }else if(cmd.type==='none'&&(hasTrigger||carry)){
+    r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:cmd.reason||'',hint:commandHint(cmd)}].slice(-20);
   }
   if(cmd.type==='none'){
     if(!partial&&(hasTrigger||carry))await log(`语音未命中：${text} → ${cmd.reason||commandHint(cmd)}`,'warn');
@@ -585,6 +588,7 @@ function diagnosticText(payload){
     `最近商品点击: ${JSON.stringify(payload.lastProductClick)}`,
     `语音诊断(最近${payload.voiceDiagnostics.length}): ${JSON.stringify(payload.voiceDiagnostics)}`,
     `语音已命中(最近${(payload.voiceHits||[]).length}): ${JSON.stringify(payload.voiceHits||[])}`,
+    `语音未命中(最近${(payload.voiceMisses||[]).length}): ${JSON.stringify(payload.voiceMisses||[])}`,
     `台账(最近${payload.ledger.length}): ${JSON.stringify(payload.ledger)}`,
     `操作日志(最近${payload.logs.length}):`,
     ...payload.logs.map(item=>`  ${new Date(item.at).toISOString()} [${item.level||'info'}] ${item.text}`)
@@ -754,7 +758,7 @@ async function dispatchAction(m){await init();switch(m.type){
       live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
-      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
+      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
     };
     return {text:diagnosticText(payload),payload};
   }

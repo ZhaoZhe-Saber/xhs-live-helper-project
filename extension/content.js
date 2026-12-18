@@ -1,7 +1,7 @@
 (()=>{
   if(globalThis.__QF_HELPER__)return;
   if(location.origin!=='https://ark.xiaohongshu.com')return;
-  const boot=crypto.randomUUID();let armed=null,heartbeat=null,port=null,watching=false,busy=false,cancelEpoch=0,lastCardClickAt=0;
+  const boot=crypto.randomUUID();let armed=null,heartbeat=null,port=null,watching=false,busy=false,cancelEpoch=0,lastCardClickAt=0;const QF_VERSION=(()=>{try{return chrome.runtime.getManifest().version;}catch{return 'unknown';}})();
   const clean=e=>(e?.innerText||e?.textContent||'').replace(/\s+/g,' ').trim();
   const visible=e=>{if(!e?.isConnected||e.closest('[hidden],[aria-hidden="true"]'))return false;const win=e.ownerDocument.defaultView;if(win&&win!==window){const frame=win.frameElement;if(!frame||!visible(frame))return false;}const s=win.getComputedStyle(e),r=e.getBoundingClientRect();return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0&&r.width>1&&r.height>1;};
   const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -487,7 +487,7 @@
   }
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(sender.id!==chrome.runtime.id||m?.to!=='content')return;
-    if(m.type==='ping'){reply({ok:true,boot});return;}
+    if(m.type==='ping'){reply({ok:true,boot,version:QF_VERSION});return;}
     if(m.type==='stop'){armed=null;cancelEpoch++;watching=false;stopHeartbeat();stopPort();reply({ok:true});return;}
     (async()=>{
       if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};

@@ -207,10 +207,6 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
     }
   }
   if(!target)return {type:'none',reason:'no-trigger',text:s};
-  const directAliases=[];
-  for(const p of list)for(const alias of [...(ASR_ALIASES[p.mainAlias]||[]),...(TRIGGER_ONLY_ALIASES[p.mainAlias]||[])])if(target.includes(alias))directAliases.push(p);
-  const uniqueDirect=[...new Map(directAliases.map(p=>[p.id,p])).values()];
-  if(uniqueDirect.length===1){const{id,seq,name}=uniqueDirect[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};
   const rawExact=exactMatches(target,list),exact=rawExact;
@@ -245,6 +241,16 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
     if(hits.length===1)return switchOf({product:hits[0],score:1,mode:'exact'},s,list);
     return {type:'none',reason:hits.length?'ambiguous':'missing-number',number:bareNumber,text:s};
   }
+  // ASR/legacy aliases are a fallback only. Exact names and numbers always win;
+  // very short aliases ('花', '发', '鎏金') must match the whole target, not any
+  // substring, otherwise they hijack newer products such as 花印鎏章.
+  const directAliases=[];
+  for(const p of list)for(const alias of [...(ASR_ALIASES[p.mainAlias]||[]),...(TRIGGER_ONLY_ALIASES[p.mainAlias]||[])]){
+    const hit=[...alias].length<=2?normalize(target)===normalize(alias):target.includes(alias);
+    if(hit)directAliases.push(p);
+  }
+  const uniqueDirect=[...new Map(directAliases.map(p=>[p.id,p])).values()];
+  if(uniqueDirect.length===1){const{id,seq,name}=uniqueDirect[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
   const fuzzy=matchProductText(target,list,{partial,allowStatement:Boolean(trigger)});
   if(fuzzy.type==='switch'||fuzzy.reason==='ambiguous'||fuzzy.reason==='statement')return {...fuzzy,text:s};
   if(rawExact.length||rawNumbers.length)return {type:'none',reason:'statement',text:s};
