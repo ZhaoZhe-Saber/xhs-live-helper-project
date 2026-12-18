@@ -8,15 +8,21 @@
   function docs(){const out=[document];for(let i=0;i<out.length&&i<4;i++)for(const frame of out[i].querySelectorAll('iframe')){try{if(frame.contentDocument?.body&&out.length<4)out.push(frame.contentDocument);}catch{}}return out;}
   function liveInfo(){
     const ds=docs();let live='unknown',startLabel='',header=null;
+    const topTexts=ds.flatMap(d=>[...d.body.querySelectorAll('span,div,p')].slice(0,700).filter(visible).map(clean).filter(t=>t&&t.length<160));
+    const liveTag=topTexts.some(t=>/^直播中$/.test(t));
+    const ended=topTexts.some(t=>/^(未开播|直播已结束|直播结束|尚未开播)$/.test(t));
     if(location.pathname==='/live_center_control'){
       // Restrict header discovery to early, short non-product/non-comment nodes.
       const candidates=[...document.body.querySelectorAll('span,div,p')].slice(0,700).filter(e=>visible(e)&&!e.closest('.goods-card,.comment-container,.comment-list,.comment-input')&&clean(e).length<160);
       const start=candidates.filter(e=>/开播时间\s*\d{1,2}月\d{1,2}日\s*\d{1,2}:\d{2}/.test(clean(e))).sort((a,b)=>clean(a).length-clean(b).length)[0];
-      if(start){let e=start;for(let i=0;e&&i<4;i++,e=e.parentElement){const t=clean(e);if(t.length>500)break;if(/已开播\s*(?:\d|：)/.test(t)){header=e;startLabel=t.match(/开播时间\s*\d{1,2}月\d{1,2}日\s*\d{1,2}:\d{2}(?::\d{2})?/)[0];live='live';break;}}}
+      if(start){let e=start;for(let i=0;e&&i<4;i++,e=e.parentElement){const t=clean(e);if(t.length>500)break;if(/已开播\s*(?:\d|：)/.test(t)||/直播中/.test(t)){header=e;startLabel=t.match(/开播时间\s*\d{1,2}月\d{1,2}日\s*\d{1,2}:\d{2}(?::\d{2})?/)[0];live='live';break;}}}
+      if(!startLabel){const m=clean(document.body).match(/开播时间\s*(\d{1,2}月\d{1,2}日\s*\d{1,2}:\d{2}(?::\d{2})?)/);if(m)startLabel='开播时间 '+m[1];}
+      if(liveTag&&startLabel)live='live';
+      if(ended)live='offline';
       if(candidates.some(e=>/^(未开播|直播已结束|直播结束|尚未开播)$/.test(clean(e))))live='offline';
     }else if(location.pathname==='/iframe/live_screen/operation'){
-      const values=ds.flatMap(d=>[...d.body.querySelectorAll('span,div')].slice(0,500).filter(e=>!e.childElementCount&&visible(e)).map(clean));
-      if(values.includes('直播中'))live='live';if(values.some(t=>/^(未开播|直播已结束|直播结束)$/.test(t)))live='offline';
+      const values=topTexts;
+      if(values.some(t=>/^直播中$/.test(t)))live='live';if(ended)live='offline';
     }
     return {live,startLabel};
   }

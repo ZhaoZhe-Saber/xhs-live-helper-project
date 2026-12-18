@@ -206,7 +206,10 @@ async function verify(consent){if(!state.binding)throw Error('请先连接千帆
   const stopping=shutdown('正在确认本场。',true,true);
   const verifying=epoch;
   await stopping;state.runtime.screenTab=tab.id;await attach(tab.id);const {control,screen}=await fresh(true);
-  if(!control||control.account!==state.binding.account||control.live!=='live'||!control.startLabel||screen?.live!=='live')throw Error('无法同时确认中控与大屏正在直播，保持停止。请检查页面。');
+  if(!control||control.account!==state.binding.account||control.live!=='live'||!control.startLabel||screen?.live!=='live'){
+    const why=!control?'中控读取失败':control.account!==state.binding.account?'中控账号不一致':control.live!=='live'?`中控状态=${control.live}`:!control.startLabel?'中控未读到开播时间':`大屏状态=${screen?.live||'未读取'}`;
+    throw Error(`无法同时确认中控与大屏正在直播（${why}），保持停止。请检查页面。`);
+  }
   if(verifying!==epoch||screen.room!==room)throw Error('页面已变化，请重新确认本场。');
   state.runtime.session={id:crypto.randomUUID(),account:control.account,room,startLabel:control.startLabel,controlBoot:control.boot,screenBoot:screen.boot,manualConfirmedAt:Date.now()};
   state.runtime.screen=screen;updateProducts(control);await log('本场已确认。可以开启语音控制或定时抽奖。','info','manual');
@@ -540,6 +543,7 @@ function diagnosticText(payload){
     `时间: ${payload.at}`,
     `模式: ${payload.enabled?'自动操作':'试运行'} / 监听: ${payload.listening?'是':'否'} / 页面锁: ${payload.pageLock||'无'}`,
     `中控标签: ${payload.controlTab??'无'} / 大屏标签: ${payload.screenTab??'无'}`,
+    `直播状态: 中控=${payload.live?.control||'未读取'} ${payload.live?.controlStart||''} / 大屏=${payload.live?.screen||'未读取'}`,
     `账号指纹: ${payload.binding?.account||'未绑定'}`,
     `场次: ${payload.session?.room||'未确认'} / 开播: ${payload.session?.startLabel||'无'}`,
     `模型: ${JSON.stringify(payload.model)}`,
@@ -715,6 +719,7 @@ async function dispatchAction(m){await init();switch(m.type){
       at:new Date().toISOString(),version:chrome.runtime.getManifest().version,
       enabled:r.enabled,listening:r.listening,pageLock:r.pageLock,controlTab:r.controlTab,screenTab:r.screenTab,
       binding:state.binding,session:r.session,model:r.model,audioPhase:r.audioPhase,audioStats:r.audioStats,
+      live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
       voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
