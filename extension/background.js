@@ -368,6 +368,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       startCardLoop();
       recordAnalytics({type:'switch',id:task.product.id,seq:task.product.seq,name:task.product.name,clickedAt:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt});
       recordAnalytics({type:'explain-start',id:task.product.id,seq:task.product.seq,name:task.product.name,manual:false});
+      void probePlatform(true);
       void saveRuntime();
     }else if(task.kind==='card'){
       lastCardClick=res.clickedAt||Date.now();nextCardAt=lastCardClick+18000;r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
@@ -407,6 +408,7 @@ async function adoptManualExplain(){
   q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;
   startCardLoop();
   recordAnalytics({type:'explain-start',id:p.id,seq:p.seq,name:p.name,manual:true});
+  void probePlatform(true);
   void log(`检测到讲解${p.seq}号，18秒后开始弹卡循环。`);
 }
 async function probePlatform(force=false){
