@@ -223,3 +223,5 @@ test('花印鎏章不被花甸藏珠单字别名劫持',()=>{const p=[{seq:18,id
 
 test('明确编号优先于句中商品类目词',()=>{const p=[{seq:19,id:'a',name:'芒星圆盘',mainAlias:'芒星圆盘',aliases:['项链']},{seq:40,id:'b',name:'某项链',mainAlias:'某项链',aliases:['项链']}];assert.equal(parseCommand('这么你们要项链我来换到十九号吧这后给你达个项链去吧',p,{strictTrigger:true}).product?.seq,19);});
 test('短片段不压过长商品名',()=>{const p=[{seq:22,id:'a',name:'日落蝴蝶',mainAlias:'日落蝴蝶',aliases:[]},{seq:127,id:'b',name:'波点蝴蝶结珍珠耳钉',mainAlias:'波点蝴蝶结',aliases:[]}];assert.equal(parseCommand('来换到播点蝴蝶写我再上两堆新的',p,{strictTrigger:true}).product?.seq,127);});
+
+test('商品名后长句不稀释近音命中',()=>{const p=[{seq:128,id:'a',name:'银杏裙摆',mainAlias:'银杏裙摆',aliases:[]},{seq:108,id:'b',name:'金枝麦穗',mainAlias:'金枝麦穗',aliases:[]},{seq:131,id:'c',name:'贝母四叶',mainAlias:'贝母四叶',aliases:[]}];assert.equal(parseCommand('来而是我们给你们是多加几个换道人性群吧然后除了我们的这个精枝卖色',p,{strictTrigger:true}).product?.seq,128);assert.equal(parseCommand('背面的光感来换到贝姆斯也之后我爹妹也加上这样我们给你做的是一个比较偏长的',p,{strictTrigger:true}).product?.seq,131);});

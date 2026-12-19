@@ -761,7 +761,7 @@ async function dispatchAction(m){await init();switch(m.type){
     preparingModel=true;
     state.runtime.model={state:'准备中'};
     const startedAt=Date.now();
-    setTimeout(()=>{if(preparingModel&&!['已下载','准备失败'].includes(state?.runtime?.model?.state)&&Date.now()-startedAt>=300000){void stopAudio().then(()=>{state.runtime.model={state:'准备失败',message:'模型准备超过 5 分钟，已停止；请点「重试下载」。'};});}},300000);
+    setTimeout(()=>{if(preparingModel&&!['已下载','准备失败'].includes(state?.runtime?.model?.state)&&Date.now()-startedAt>=1200000){void stopAudio().then(()=>{state.runtime.model={state:'准备失败',message:'模型准备超过 20 分钟，已停止；请点「重试下载」。'};});}},1200000);
     try{
       if(!(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length)await chrome.offscreen.createDocument({url:'offscreen.html',reasons:['WORKERS'],justification:'User requested local model preparation in a worker'});
       if(!preparingModel){await stopAudio();return;}

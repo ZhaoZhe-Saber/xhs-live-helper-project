@@ -12,10 +12,10 @@ function spawn(){if(worker)return;worker=new Worker('asr-worker.js');worker.onme
 async function stop(){cancel++;active=false;modelAbort?.abort();modelAbort=null;clearInterval(lease);lease=null;stream?.getTracks().forEach(t=>t.stop());try{source?.disconnect();node?.disconnect();}catch{}if(ctx&&ctx.state!=='closed')try{await ctx.close();}catch{}worker?.terminate();worker=null;stream=null;ctx=null;node=null;source=null;outstanding=0;dropped=0;}
 async function fail(message){await stop();void report('audio-error',{message});}
 async function prepare(){spawn();if(!worker)return;try{await ensureModelInPage();if(worker){void report('model-state',{state:{state:'校验并启动',percent:100,etaMs:0}});worker.postMessage({type:'prepare'});}}catch(error){void report('model-state',{state:{state:'切换备用源',percent:0,message:String(error?.message||error).slice(0,100)}});if(worker)worker.postMessage({type:'prepare'});}}
-const MODEL_MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01/resolve/main/';
-const MODEL_HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
+const MODEL_MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09/resolve/main/';
+const MODEL_HASH='12ca1a2ae7ecf3e0019ef2822307ee0b5cadc9196569e379b4c4026f8205276d';
 const MODEL_CACHE='qf-model-files-v1',MODEL_CACHE_URL='https://qf.local/';
-const MODEL_FILES={'model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
+const MODEL_FILES={'model.int8.onnx':{size:237115547,hash:'12ca1a2ae7ecf3e0019ef2822307ee0b5cadc9196569e379b4c4026f8205276d'},'tokens.txt':{size:315894,hash:'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc'},'stream-model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'stream-tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
 const MODEL_TOTAL=Object.values(MODEL_FILES).reduce((sum,file)=>sum+file.size,0);
 let lastPageModelPost=0;
 async function modelDigest(bytes){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');}
@@ -39,7 +39,7 @@ async function modelCached(){
 async function modelStore(data){
   // CacheStorage is available to the offscreen page but not reliably to the
   // dedicated ASR worker. Always persist to IndexedDB as well so the worker
-  // reuses the downloaded 26 MB model instead of downloading it a second time.
+  // reuses the downloaded speech model instead of downloading it a second time.
   let cacheStored=false;
   try{
     const cache=await caches.open(MODEL_CACHE);
@@ -117,7 +117,7 @@ async function ensureModelInPage(){
   }
   void report('model-state',{state:{state:'下载中',percent:0,etaMs:null}});
   const data={};let received=0,startedAt=Date.now();
-  const controller=modelAbort=new AbortController(),timer=setTimeout(()=>controller.abort(),180000);
+  const controller=modelAbort=new AbortController(),timer=setTimeout(()=>controller.abort(),600000);
   const add=bytes=>{received+=bytes;modelProgress(received,startedAt);};
   try{
     let model;
@@ -127,7 +127,15 @@ async function ensureModelInPage(){
     data['model.int8.onnx']=model;
     const tokens=await modelSequential('tokens.txt',MODEL_FILES['tokens.txt'],controller.signal,add);
     if(tokens.byteLength!==MODEL_FILES['tokens.txt'].size||await modelDigest(tokens)!==MODEL_FILES['tokens.txt'].hash)throw Error('词表校验失败');
-    data['tokens.txt']=tokens;await modelStore(data);
+    data['tokens.txt']=tokens;
+    let streamModel;
+    try{streamModel=await modelParts('stream-model.int8.onnx',MODEL_FILES['stream-model.int8.onnx'],controller.signal,add);}
+    catch{streamModel=await modelSequential('stream-model.int8.onnx',MODEL_FILES['stream-model.int8.onnx'],controller.signal,add);}
+    if(streamModel.byteLength!==MODEL_FILES['stream-model.int8.onnx'].size||await modelDigest(streamModel)!==MODEL_FILES['stream-model.int8.onnx'].hash)throw Error('流式模型校验失败');
+    data['stream-model.int8.onnx']=streamModel;
+    const streamTokens=await modelSequential('stream-tokens.txt',MODEL_FILES['stream-tokens.txt'],controller.signal,add);
+    if(streamTokens.byteLength!==MODEL_FILES['stream-tokens.txt'].size||await modelDigest(streamTokens)!==MODEL_FILES['stream-tokens.txt'].hash)throw Error('流式词表校验失败');
+    data['stream-tokens.txt']=streamTokens;await modelStore(data);
     void report('model-state',{state:{state:'校验并启动',percent:100,etaMs:0}});
   }finally{clearTimeout(timer);if(modelAbort===controller)modelAbort=null;}
 }
@@ -149,7 +157,7 @@ async function initWorker(){
         if(m.type==='error')done(Error(m.message));
       };
       const failed=()=>done(Error('语音引擎无法加载，请重新安装扩展。'));
-      const timer=setTimeout(()=>done(Error('语音引擎启动超时，请停止监听后重试。')),25000);
+      const timer=setTimeout(()=>done(Error('语音引擎启动超时，请停止监听后重试。')),120000);
       instance.addEventListener('message',on);
       instance.addEventListener('error',failed);
       instance.postMessage({type:'init'});

@@ -198,7 +198,7 @@ async function ensureAutoModel(){
   await refresh();
 }
 async function waitForModel(){
-  for(let i=0;i<180;i++){
+  for(let i=0;i<900;i++){
     const result=await call('state');snapshot=result;render();
     const state=result.runtime?.model?.state;
     if(state==='已下载')return true;

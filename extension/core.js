@@ -209,7 +209,11 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
   if(!target)return {type:'none',reason:'no-trigger',text:s};
   const rawNumbers=spokenNumbers(target,true),numbers=rawNumbers;
   if(numbers.length>1)return {type:'none',reason:'ambiguous',text:s};
-  const rawExact=exactMatches(target,list),exact=rawExact;
+  // The host often keeps talking after the product name. Only the first phrase
+  // after the trigger is the command; using the whole rest of the sentence lets
+  // unrelated words dilute coverage and turn a clear name into ambiguous.
+  const focus=[...target].slice(0,10).join('');
+  const rawExact=exactMatches(focus,list),exact=rawExact;
   if(numbers.length===1){
     const number=numbers[0].number,hits=list.filter(p=>p.seq===number);
     if(!hits.length){
@@ -247,12 +251,12 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
   // substring, otherwise they hijack newer products such as 花印鎏章.
   const directAliases=[];
   for(const p of list)for(const alias of [...(ASR_ALIASES[p.mainAlias]||[]),...(TRIGGER_ONLY_ALIASES[p.mainAlias]||[])]){
-    const hit=[...alias].length<=2?normalize(target)===normalize(alias):target.includes(alias);
+    const hit=[...alias].length<=2?normalize(focus)===normalize(alias):focus.includes(alias);
     if(hit)directAliases.push(p);
   }
   const uniqueDirect=[...new Map(directAliases.map(p=>[p.id,p])).values()];
   if(uniqueDirect.length===1){const{id,seq,name}=uniqueDirect[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
-  const fuzzy=matchProductText(target,list,{partial,allowStatement:Boolean(trigger)});
+  const fuzzy=matchProductText(focus,list,{partial,allowStatement:Boolean(trigger)});
   if(fuzzy.type==='switch'||fuzzy.reason==='ambiguous'||fuzzy.reason==='statement')return {...fuzzy,text:s};
   if(rawExact.length||rawNumbers.length)return {type:'none',reason:'statement',text:s};
   if(!list.length)return {type:'none',reason:'no-action',text:s};

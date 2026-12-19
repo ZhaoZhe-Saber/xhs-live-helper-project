@@ -65,4 +65,4 @@ npm test
 
 ## 许可与第三方
 
-Sherpa ONNX、bzip2 等第三方许可见 `THIRD-PARTY-NOTICES.md` 与 `extension/vendor/`。模型来自 `csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01`，随扩展打包，来源说明见 `extension/models/README.txt`。
+本地识别采用两段式：轻量流式模型（26 MB）负责实时端点检测与临时字幕，整句结束后用 SenseVoice-int8（2025-09-09，约 237 MB）重新识别最终文本；首次使用需下载约 264 MB 模型，之后完全离线运行。模型来源与许可见 `extension/vendor/`。

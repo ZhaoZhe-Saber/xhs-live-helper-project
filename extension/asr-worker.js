@@ -1,13 +1,16 @@
 // Single classic Worker, bundled WASM executable only. Remote downloads are
 // pinned model data; no remote JavaScript/WASM execution is permitted.
 importScripts('vendor/bzip2.js','vendor/sherpa-onnx-wasm-nodejs.js','vendor/sherpa-onnx-asr.js');
+// Two-pass ASR: the small streaming model detects speech endpoints and provides
+// instant partials; every final utterance is re-recognised by SenseVoice int8,
+// which is much more accurate on product names and Chinese homophones.
 const ARCHIVE='https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01.tar.bz2';
 const ARCHIVE_PROXY='https://gh-proxy.com/'+ARCHIVE;
-const MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-streaming-zipformer-small-ctc-zh-int8-2025-04-01/resolve/main/';
-const HASH='b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f0b';
-const FILES={'model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
+const MIRROR='https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09/resolve/main/';
+const HASH='12ca1a2ae7ecf3e0019ef2822307ee0b5cadc9196569e379b4c4026f8205276d';
+const FILES={'model.int8.onnx':{size:237115547,hash:'12ca1a2ae7ecf3e0019ef2822307ee0b5cadc9196569e379b4c4026f8205276d'},'tokens.txt':{size:315894,hash:'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc'},'stream-model.int8.onnx':{size:26342340,hash:'68c9c943840f7d9cf3e8a4970ba50f404feb5277f611fa82b7e72267786fa84a'},'stream-tokens.txt':{size:13366,hash:'6fed8c6c248516f38e7faa19404b57413e8ce259f1cbc1fa4aebc86eac32fdfd'}};
 const TOTAL_BYTES=Object.values(FILES).reduce((sum,file)=>sum+file.size,0);
-let engine=null,stream=null,wasm=null,prepared=null,working=false,voice=false,quiet=0,frames=0,preRoll=[],segments=0,lastPartial='',lastPartialAt=0;
+let engine=null,stream=null,wasm=null,prepared=null,working=false,voice=false,quiet=0,frames=0,preRoll=[],utterance=[],segments=0,lastPartial='',lastPartialAt=0,offlineEngine=null;
 const post=(type,data={})=>self.postMessage({type,...data});
 const digest=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('qf-local-model-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('files');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
@@ -82,6 +85,14 @@ async function downloadMirror(){
     if(tokens.byteLength!==FILES['tokens.txt'].size)throw Error('镜像文件大小不符（tokens.txt）');
     if(await digest(tokens)!==FILES['tokens.txt'].hash)throw Error('镜像文件校验失败（tokens.txt）');
     data['tokens.txt']=tokens;
+    let streamModel;
+    try{streamModel=await downloadParts('stream-model.int8.onnx',FILES['stream-model.int8.onnx'],controller.signal,add);}
+    catch{streamModel=await downloadSequential('stream-model.int8.onnx',FILES['stream-model.int8.onnx'],controller.signal,add);}
+    if(streamModel.byteLength!==FILES['stream-model.int8.onnx'].size||await digest(streamModel)!==FILES['stream-model.int8.onnx'].hash)throw Error('流式模型校验失败（stream-model.int8.onnx）');
+    data['stream-model.int8.onnx']=streamModel;
+    const streamTokens=await downloadSequential('stream-tokens.txt',FILES['stream-tokens.txt'],controller.signal,add);
+    if(streamTokens.byteLength!==FILES['stream-tokens.txt'].size||await digest(streamTokens)!==FILES['stream-tokens.txt'].hash)throw Error('流式词表校验失败（stream-tokens.txt）');
+    data['stream-tokens.txt']=streamTokens;
     await store(data);return data;
   }finally{clearTimeout(timer);}
 }
@@ -123,13 +134,15 @@ async function ensureModel(){
   const data=await cached();if(await verify(data))return data;
   const local=await bundledModel();if(await verify(local))return local;
   try{return await downloadMirror();}
-  catch(mirrorError){
-    post('model',{state:'切换备用源',percent:0});
-    try{return await downloadArchive();}
-    catch(archiveError){throw Error(`模型下载失败：${mirrorError.message||mirrorError}；备用源：${archiveError.message||archiveError}`);}
-  }
+  catch(mirrorError){throw Error(`模型下载失败：${mirrorError.message||mirrorError}。请检查网络后重试。`);}
 }
-async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:26355706});return;}
+function shouldRefine(text){
+  // Avoid running the heavy offline model on every casual sentence. Commands
+  // contain a trigger or a spoke number; short utterances are also refined so a
+  // badly misheard trigger can still be rescued.
+  return /换|还到|欢到|欢道|万道|宽道|切到|切道|号/.test(text)||[...String(text||'')].length<=12;
+}
+async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:TOTAL_BYTES,refine:Boolean(offlineEngine)});return;}
   if(cachedOnly){
     const local=await bundledModel();
     prepared=await verify(local)?local:await cached();
@@ -138,13 +151,21 @@ async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes
   wasm=await Module({locateFile:name=>new URL('vendor/'+name,self.location).href,print:()=>{},printErr:()=>{}});
   for(const[name,bytes]of Object.entries(prepared))wasm.FS.writeFile('/'+name,bytes);
   prepared=null;
-  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/model.int8.onnx'},tokens:'/tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:2.4,rule2MinTrailingSilence:0.8,rule3MinUtteranceLength:7});
+  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/stream-model.int8.onnx'},tokens:'/stream-tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:2.4,rule2MinTrailingSilence:0.8,rule3MinUtteranceLength:7});
   if(!engine.handle)throw Error('本地语音引擎初始化失败。');stream=engine.createStream();
-  post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:26355706});
+  // SenseVoice int8 offline recognizer for final utterances. It is loaded from
+  // the same verified model bytes already written into the WASM filesystem.
+  offlineEngine=new OfflineRecognizer({
+    featConfig:{sampleRate:16000,featureDim:80},
+    modelConfig:{senseVoice:{model:'/model.int8.onnx',language:'zh',useInverseTextNormalization:1},tokens:'/tokens.txt',numThreads:1,provider:'cpu',debug:0},
+    decodingMethod:'greedy_search'
+  },wasm);
+  if(!offlineEngine.handle)throw Error('高精度语音模型初始化失败。');
+  post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:TOTAL_BYTES,refine:true});
 }
 function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x*x;const loud=Math.sqrt(energy/pcm.length)>0.003;
-  if(!voice){preRoll.push(pcm);if(preRoll.length>3)preRoll.shift();if(!loud)return;voice=true;for(const p of preRoll)stream.acceptWaveform(16000,p);preRoll=[];}
-  else stream.acceptWaveform(16000,pcm);
+  if(!voice){preRoll.push(pcm);if(preRoll.length>3)preRoll.shift();if(!loud)return;voice=true;utterance=preRoll.slice();for(const p of preRoll)stream.acceptWaveform(16000,p);preRoll=[];}
+  else {stream.acceptWaveform(16000,pcm);utterance.push(pcm);if(utterance.length>480)utterance=utterance.slice(-480);}
   frames+=pcm.length;quiet=loud?0:quiet+pcm.length;
   while(engine.isReady(stream))engine.decode(stream);
   // Emit a partial candidate while the speaker is still talking. A long sentence
@@ -163,13 +184,24 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
     // Consume the last feature frames before reading a completed segment.
     stream.inputFinished();
     while(engine.isReady(stream))engine.decode(stream);
-    const text=engine.getResult(stream)?.text?.trim()||'';
+    const streamText=engine.getResult(stream)?.text?.trim()||'';
+    let text=streamText,refined=false;
+    if(offlineEngine&&utterance.length&&shouldRefine(streamText)){
+      try{
+        let length=0;for(const p of utterance)length+=p.length;
+        const all=new Float32Array(length);let at=0;for(const p of utterance){all.set(p,at);at+=p.length;}
+        const os=offlineEngine.createStream();os.acceptWaveform(16000,all);offlineEngine.decode(os);
+        const rr=offlineEngine.getResult(os);os.free();
+        const high=String(rr?.text||'').replace(/<\|[^|]*\|>/g,'').trim();
+        if(high){text=high;refined=true;}
+      }catch(e){post('refine-error',{message:String(e?.message||e).slice(0,120)});}
+    }
     const command=/^(?:换|切到|切换到|暂停弹卡|恢复弹卡|停止自动操作)/.test(text.replace(/[，。！？、\s]/g,''));
     // Export only counters outside the engine for ordinary speech. No transcript
     // is retained. Candidate commands still need strict parsing in background.
-    post('segment',{count:++segments,outcome:command?'command':text?'speech':'empty',text:text.slice(0,80)});
-    if(text)post('text',{text:text.slice(0,240),at:Date.now(),candidate:true});
-    stream.free();stream=engine.createStream();voice=false;quiet=0;frames=0;preRoll=[];lastPartial='';lastPartialAt=0;
+    post('segment',{count:++segments,outcome:command?'command':text?'speech':'empty',text:text.slice(0,80),refined});
+    if(text)post('text',{text:text.slice(0,240),at:Date.now(),candidate:true,refined,streamText:refined?streamText.slice(0,120):undefined});
+    stream.free();stream=engine.createStream();voice=false;quiet=0;frames=0;preRoll=[];utterance=[];lastPartial='';lastPartialAt=0;
   }
 }
 setInterval(()=>post('worker-alive'),5000);
@@ -177,9 +209,9 @@ self.onmessage=async({data:m})=>{
   if(m.type==='audio'){try{accept(new Float32Array(m.pcm));post('ack');}catch{post('error',{message:'语音处理异常，已停止监听。'});}return;}
   if(working)return;working=true;
   try{
-    if(m.type==='prepare'){await ensureModel();post('prepared',{modelBytes:26355706});}
+    if(m.type==='prepare'){await ensureModel();post('prepared',{modelBytes:TOTAL_BYTES});}
     if(m.type==='init')await initialize(true);
     if(m.type==='decode-test'){await initialize();const pcm=new Float32Array(m.pcm);stream.acceptWaveform(16000,pcm);stream.inputFinished();while(engine.isReady(stream))engine.decode(stream);post('test-result',{result:engine.getResult(stream),memoryBytes:wasm.HEAPU8.byteLength});stream.free();stream=engine.createStream();}
-    if(m.type==='dispose'){stream?.free();engine?.free();stream=null;engine=null;post('disposed');}
+    if(m.type==='dispose'){stream?.free();engine?.free();offlineEngine?.free();stream=null;engine=null;offlineEngine=null;post('disposed');}
   }catch(e){post('error',{message:String(e?.message||e).slice(0,160)});}finally{working=false;}
 };
