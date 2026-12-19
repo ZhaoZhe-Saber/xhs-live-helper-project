@@ -504,11 +504,12 @@ async function voice(text,recognizedAt,partial=false){
   }else if(cmd.type==='none'&&(hasTrigger||carry)){
     r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:cmd.reason||'',hint:commandHint(cmd),candidates:(cmd.candidates||[]).slice(0,3).map(c=>({seq:c.product?.seq??null,name:c.product?.mainAlias||c.product?.name||'',score:c.score??null,label:c.label||''}))}].slice(-20);
   }else if(cmd.type==='none'&&!partial&&!hasTrigger&&!carry&&r.products?.length){
-    // A product name spoken without the wake word must not execute, but record
-    // the near-match candidate so a missed/misheard trigger is diagnosable.
+    // A product name spoken without the wake word must not execute. Only keep
+    // high-confidence near misses, in a separate list so they never inflate the
+    // real "voiceMisses" count or bury actionable trigger failures.
     const probe=matchProductText(text,r.products,{allowStatement:true});
-    if(probe.type==='switch'||probe.reason==='ambiguous'){
-      r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:'no-trigger-candidate',hint:'检测到商品名但没有触发词，未切换。',candidates:[...(probe.type==='switch'?[{product:probe.product,score:probe.score??null,label:''}]:probe.candidates||[])].slice(0,3).map(c=>({seq:c.product?.seq??null,name:c.product?.mainAlias||c.product?.name||'',score:c.score??null,label:c.label||''}))}].slice(-20);
+    if(probe.type==='switch'&&probe.score>=.82){
+      r.voiceNearMisses=[...(r.voiceNearMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:'no-trigger-candidate',hint:'检测到商品名但没有触发词，未切换。',candidates:[{seq:probe.product?.seq??null,name:probe.product?.mainAlias||probe.product?.name||'',score:probe.score??null,label:''}]}].slice(-10);
     }
   }
   if(cmd.type==='none'){
@@ -623,6 +624,7 @@ function diagnosticText(payload){
     `音频: ${payload.audioPhase||'未启动'} ${JSON.stringify(payload.audioStats||null)}`,
     `诊断重点: 最终文本=${JSON.stringify(rec.text||'')} 终审=${rec.refined?'SenseVoice':'流式'} 终审耗时=${rec.refineMs??'无'}ms 丢弃音频=${payload.audioStats?.dropped??0} 未命中记录=${(payload.voiceMisses||[]).length}`,
     `最近未命中: ${(payload.voiceMisses||[]).slice(-5).map(m=>`${m.reason}(${(m.candidates||[]).map(c=>c.seq).join('/')}) ${m.raw}`).join(' | ')||'无'}`,
+    `疑似无触发词(最近${(payload.voiceNearMisses||[]).length}): ${(payload.voiceNearMisses||[]).slice(-3).map(m=>`${(m.candidates||[]).map(c=>`${c.seq}:${c.name}`).join('/')} ${m.raw}`).join(' | ')||'无'}`,
     `商品总数: ${payload.products.length}（完整清单保留在 payload.products；文本仅列相关商品）`,
     `相关商品: ${relevant}`,
     `最近识别: ${JSON.stringify(payload.recognition)}`,
@@ -803,7 +805,7 @@ async function dispatchAction(m){await init();switch(m.type){
       live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
-      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
+      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),voiceNearMisses:(r.voiceNearMisses||[]).slice(-10),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
     };
     return {text:diagnosticText(payload),payload};
   }
