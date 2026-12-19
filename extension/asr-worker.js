@@ -180,7 +180,12 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
   // from a sentence that only starts with one. Other speech uses normal endpoints.
   const settled=quiet>=6400?(engine.getResult(stream)?.text||'').normalize('NFKC').replace(/\s/g,''):'';
   const numberEnded=quiet>=6400&&/^(?:请|麻烦|帮我|现在)?(?:切换到|换到|切到|换)?[0-9零〇一二两三四五六七八九十百千]+号[。！？]?$/.test(settled);
-  if(numberEnded||quiet>=6400||frames>=112000||engine.isEndpoint(stream)){
+  // Short phrases like "来换到母" are often cut by a fixed 0.4s silence gate.
+  // Complete commands (a number or >=6 chars) still fire at 0.4s; incomplete
+  // fragments wait up to 0.8s for the rest of the product name.
+  const looksComplete=/[0-9零〇一二两三四五六七八九十百千]+号/.test(partial)||[...partial].length>=6;
+  const endpoint=engine.isEndpoint(stream);
+  if(numberEnded||(quiet>=6400&&looksComplete)||(endpoint&&looksComplete)||quiet>=12800||frames>=112000){
     // Consume the last feature frames before reading a completed segment.
     stream.inputFinished();
     while(engine.isReady(stream))engine.decode(stream);
