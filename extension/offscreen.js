@@ -184,7 +184,7 @@ async function start(id,source='tab'){if(active)throw Error('正在监听');cons
   if(version!==cancel||track.readyState!=='live')throw Error('大屏音轨已中断，请重新打开大屏。');
   await ctx.audioWorklet.addModule('capture-processor.js');if(version!==cancel)throw Error('已取消');
   node=new AudioWorkletNode(ctx,'qf-capture',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});source.connect(node);node.connect(ctx.destination);active=true;lastAck=Date.now();lastSound=Date.now();
-  node.port.onmessage=({data:m})=>{if(!active)return;if(m.type==='pcm'){if(outstanding>=12){dropped++;return;}outstanding++;worker.postMessage({type:'audio',pcm:m.pcm.buffer},[m.pcm.buffer]);}
+  node.port.onmessage=({data:m})=>{if(!active)return;if(m.type==='pcm'){if(outstanding>=120){dropped++;return;}outstanding++;worker.postMessage({type:'audio',pcm:m.pcm.buffer},[m.pcm.buffer]);}
     if(m.type==='tick'){if(m.rms>0.0005)lastSound=Date.now();if(ctx?.state!=='running')void ctx.resume().catch(()=>{});
       chrome.runtime.sendMessage({to:'background',type:'tick',stats:{rms:m.rms,sampleRate:m.sampleRate,outstanding,dropped,context:ctx.state}}).then(r=>{if(r?.ok)lastAck=Date.now();}).catch(()=>{});
     }};

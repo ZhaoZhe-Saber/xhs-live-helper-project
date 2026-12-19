@@ -49,7 +49,7 @@ async function init(){
     }
     recoverLedger(state.ledger);
     const r=state.runtime;
-    if(saved?.enabled&&r.session&&modelReady){
+    if(saved?.enabled&&r.session){
       q.start();
       q.paused=!!r.cardPaused;
       if(r.current)q.current=r.current;
@@ -422,6 +422,7 @@ async function probePlatform(force=false){
 function storePlatformProbe(res){
   if(!res?.ok)return;
   if(res.rows?.length)recordAnalytics({type:'platform',rows:res.rows});
+  if(res.room&&Object.keys(res.room).length)recordAnalytics({type:'platform-room',metrics:res.room});
   for(const item of res.bySku||[]){
     const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
     recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:p?.name||'',metrics:item.metrics});
@@ -598,6 +599,11 @@ async function audioStart(consent,providedStreamId,source='tab'){
   }
 }
 function diagnosticText(payload){
+  const rec=payload.recognition||{};
+  const related=new Set();
+  for(const h of [...(payload.voiceHits||[]),...(payload.voiceDiagnostics||[])].slice(-30))if(h.seq||h.product)related.add(h.seq||h.product);
+  for(const m of (payload.voiceMisses||[]).slice(-10))for(const c of m.candidates||[])if(c.seq)related.add(c.seq);
+  const relevant=payload.products.filter(p=>related.has(p.seq)).map(p=>`${p.seq}:${p.name} => ${p.mainAlias||'未设置'}${p.aliasNeedsReview?'(待确认)':''}`).join(' | ')||'无';
   const lines=[
     `千帆助手诊断 v${payload.version}`,
     `时间: ${payload.at}`,
@@ -606,9 +612,12 @@ function diagnosticText(payload){
     `直播状态: 中控=${payload.live?.control||'未读取'} ${payload.live?.controlStart||''} / 大屏=${payload.live?.screen||'未读取'}`,
     `账号指纹: ${payload.binding?.account||'未绑定'}`,
     `场次: ${payload.session?.room||'未确认'} / 开播: ${payload.session?.startLabel||'无'}`,
-    `模型: ${JSON.stringify(payload.model)}`,
+    `模型: ${JSON.stringify(payload.model)} / 识别引擎: ${payload.asr||'未读取'}`,
     `音频: ${payload.audioPhase||'未启动'} ${JSON.stringify(payload.audioStats||null)}`,
-    `商品(${payload.products.length}): ${payload.products.map(p=>`${p.seq}:${p.name} => ${p.mainAlias||'未设置'}${p.aliasNeedsReview?'(待确认)':''}`).join(' | ')||'无'}`,
+    `诊断重点: 最终文本=${JSON.stringify(rec.text||'')} 终审=${rec.refined?'SenseVoice':'流式'} 终审耗时=${rec.refineMs??'无'}ms 丢弃音频=${payload.audioStats?.dropped??0} 未命中记录=${(payload.voiceMisses||[]).length}`,
+    `最近未命中: ${(payload.voiceMisses||[]).slice(-5).map(m=>`${m.reason}(${(m.candidates||[]).map(c=>c.seq).join('/')}) ${m.raw}`).join(' | ')||'无'}`,
+    `商品总数: ${payload.products.length}（完整清单保留在 payload.products；文本仅列相关商品）`,
+    `相关商品: ${relevant}`,
     `最近识别: ${JSON.stringify(payload.recognition)}`,
     `最近命令: ${JSON.stringify(payload.lastCommand)}`,
     `最近商品点击: ${JSON.stringify(payload.lastProductClick)}`,
@@ -783,6 +792,7 @@ async function dispatchAction(m){await init();switch(m.type){
       at:new Date().toISOString(),version:chrome.runtime.getManifest().version,
       enabled:r.enabled,listening:r.listening,pageLock:r.pageLock,controlTab:r.controlTab,screenTab:r.screenTab,
       binding:state.binding,session:r.session,model:r.model,audioPhase:r.audioPhase,audioStats:r.audioStats,
+      asr:'SenseVoice-int8-2025-09-09 (refine) + streaming-zipformer-small-ctc (endpoint)',
       live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,

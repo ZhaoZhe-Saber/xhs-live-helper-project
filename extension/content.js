@@ -334,7 +334,10 @@
       if(found.length)bySku.push({seq:p.seq,id:p.id,metrics:Object.fromEntries(found)});
     }
     try{for(const item of parseScreenProductTable()){if(!bySku.some(x=>x.id===item.id))bySku.push(item);}}catch{}
-    return {rows:[...seen.values()].slice(0,120),bySku};
+    const room={},allText=[...seen.values()].map(x=>x.text).join('\n');
+    const grabRoom=(key,label)=>{const m=allText.match(new RegExp(label+'\\s*[:：]?\\s*([\\d.,]+(?:万|千|亿)?)'));if(m){const v=number(m[1]);if(v!=null)room[key]=v;}};
+    grabRoom('viewers','观看人数');grabRoom('exposure','直播间曝光人数');grabRoom('avgOnline','平均在线人数');grabRoom('cardExposure','商卡曝光人数');grabRoom('cardClick','商卡点击人数');grabRoom('clickRate','观看-商品点击率');grabRoom('payAmount','支付金额');grabRoom('payPeople','支付人数');grabRoom('refund','退款金额');
+    return {rows:[...seen.values()].slice(0,120),bySku,...(Object.keys(room).length?{room}:{})};
   }
   async function ensureLotteryFilter(panel){
     if(!panel)return false;
