@@ -489,7 +489,8 @@
       try{card.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(150);
       if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
       const current=productRow(m.product);
-      if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,reason:'card-changed',message:`${m.product.seq}号已停止讲解或被切换，本次弹卡已取消，没有误点。`};
+      const liveExplain=current?buttons(current.row).explain:[];
+      if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq||liveExplain.length!==1||!explaining(liveExplain[0]))return {ok:false,skipped:true,reason:'card-changed',message:`${m.product.seq}号已停止讲解或被切换，本次弹卡已取消，没有误点。`};
       const freshCard=cardButton(current.row);
       if(!freshCard||cardState(freshCard)!=='ready'||disabled(freshCard))return {ok:true,waiting:true,reason:'card-changed'};
       const clickedAt=Date.now();lastCardClickAt=clickedAt;

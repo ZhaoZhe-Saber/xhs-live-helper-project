@@ -344,7 +344,10 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(res.waiting){
     if(task.kind==='card'){
       cardMisses=0;
-      if(res.reason==='explain-ended'){recordExplainEnd(q.current||task.product);q.current=null;r.current=null;stopCardLoop();void saveRuntime();await log('该商品已结束讲解，停止循环弹卡。');}
+      if(res.reason==='explain-ended'){
+        if(q.current?.id===task.product.id&&q.current?.seq===task.product.seq){recordExplainEnd(q.current);q.current=null;r.current=null;stopCardLoop();void saveRuntime();await log('该商品已结束讲解，停止循环弹卡。');}
+        else await log(`${task.product.seq}号已不在讲解；旧弹卡任务停止，当前商品不受影响。`,'info');
+      }
     }
     return res;
   }
@@ -469,7 +472,7 @@ async function voiceControl(force=false){
   voiceSnapshot=snapshot;voiceSnapshotAt=snapshot.at;
   return snapshot;
 }
-async function voice(text,recognizedAt,partial=false){
+async function voice(text,recognizedAt,partial=false,alternate=''){
   const r=state.runtime,version=epoch,generation=audioGeneration;
   const trial=r.productTrial;
   const permitKey=r.liveWrites?.productKey;
@@ -484,6 +487,11 @@ async function voice(text,recognizedAt,partial=false){
     pendingTarget=null;
   }else if(carry)parseText=`换到${text}`;
   let cmd=parseCommand(parseText,r.products||[],{partial,strictTrigger:true});
+  let usedAlternate='';
+  if(!partial&&cmd.type==='none'&&alternate&&alternate!==text){
+    const alt=parseCommand(alternate,r.products||[],{partial:false,strictTrigger:true});
+    if(alt.type==='switch'&&Number(alt.score||0)>=.9){cmd=alt;text=alternate;usedAlternate=alternate;}
+  }
   if(cmd.type==='stop'){await shutdown('收到停止口令，全部操作及监听已停止。');return;}
   const request=++voiceRequest;
   if(cmd.type==='none'&&!r.products?.length){
@@ -879,6 +887,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
         await refreshProducts();
         const after=signature(state.runtime.products);
         if(after!==before)await log(`检测到中控商品变化，已自动同步（${state.runtime.products.length} 件）。`);
+        await adoptManualExplain();
         reply({ok:true,count:state.runtime.products.length});
       }catch{reply({ok:false});}
     }).catch(()=>reply({ok:false}));
@@ -900,7 +909,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       if(state?.runtime.listening){
         const r=state.runtime;
         r.recognition={count:(r.recognition?.count||0)+1,outcome:m.partial===true?'partial':'speech',text:m.text||'',at:m.at||Date.now(),refined:m.refined===true,refineMs:m.refineMs??null};
-        void voice(m.text,m.at,m.partial===true).catch(()=>log('语音匹配异常，本次已忽略。','warn'));
+        void voice(m.text,m.at,m.partial===true,m.streamText||'').catch(()=>log('语音匹配异常，本次已忽略。','warn'));
       }
       reply({ok:true});return;
     }
