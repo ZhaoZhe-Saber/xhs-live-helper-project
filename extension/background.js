@@ -28,25 +28,28 @@ async function validateRestoredTabs(){
   const onArk=tab=>tab?.url?.startsWith('https://ark.xiaohongshu.com/');
   if(!onArk(control)||!onArk(screen))await shutdown('恢复自动操作时发现中控或大屏已关闭，全部任务已停止。');
 }
+const MODEL_VERSION='sensevoice-2025-09-09-v2';
 async function init(){
   if(initialized)return initialized;
   initialized=(async()=>{
     const [data,session]=await Promise.all([
-      chrome.storage.local.get(['config','modelPrepared']),
+      chrome.storage.local.get(['config','modelPrepared','modelVersion']),
       chrome.storage.session.get('runtime').catch(()=>({}))
     ]);
+    const modelReady=Boolean(data.modelPrepared&&data.modelVersion===MODEL_VERSION);
     const saved=session?.runtime||null;
-    state={...initial,...data.config,runtime:defaultRuntime(data.modelPrepared)};
+    state={...initial,...data.config,runtime:defaultRuntime(modelReady)};
     if(saved){
       const r=state.runtime;
       for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition','audioPhase','voiceHits'])if(key in saved)r[key]=saved[key];
       if(saved.lastAudio)lastAudio=saved.lastAudio;
       if(r.listening&&!r.audioPhase)r.audioPhase='本地识别运行中';
-      if(r.model?.state==='已下载')r.model={state:'已下载'};
+      if(r.model?.state==='已下载')r.model={state:modelReady?'已下载':'待检查'};
+      if(!modelReady){r.listening=false;r.audioPhase=null;r.model={state:'待检查'};}
     }
     recoverLedger(state.ledger);
     const r=state.runtime;
-    if(saved?.enabled&&r.session){
+    if(saved?.enabled&&r.session&&modelReady){
       q.start();
       q.paused=!!r.cardPaused;
       if(r.current)q.current=r.current;
@@ -584,7 +587,7 @@ async function audioStart(consent,providedStreamId,source='tab'){
     audioRetryAt=0;
     runtime.audioPhase='本地识别运行中';
     runtime.model={state:'已下载'};
-    await chrome.storage.local.set({modelPrepared:true}).catch(()=>{});
+    await chrome.storage.local.set({modelPrepared:true,modelVersion:MODEL_VERSION}).catch(()=>{});
     await log('本地识别已启动，请说「换到19号」或「换＋商品简称」。','info','manual');
     void saveRuntime();
   }catch(e){
@@ -874,7 +877,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(m.type==='model-state'){
       if(preparingModel&&state)state.runtime.model=m.state;
       if(preparingModel&&m.state?.state==='已下载')void serial(async()=>{
-        await chrome.storage.local.set({modelPrepared:true}).catch(()=>{});
+        await chrome.storage.local.set({modelPrepared:true,modelVersion:MODEL_VERSION}).catch(()=>{});
         if(preparingModel)await stopAudio();
       });
       reply({ok:true});return;
