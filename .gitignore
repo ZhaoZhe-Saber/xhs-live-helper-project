@@ -33,3 +33,5 @@ sidepanel-details.png
 !extension/models/
 !extension/models/model.int8.onnx
 !extension/models/tokens.txt
+
+extension/models/
