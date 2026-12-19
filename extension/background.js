@@ -865,7 +865,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(m.type==='text'){
       if(state?.runtime.listening){
         const r=state.runtime;
-        r.recognition={count:(r.recognition?.count||0)+1,outcome:m.partial===true?'partial':'speech',text:m.text||'',at:m.at||Date.now()};
+        r.recognition={count:(r.recognition?.count||0)+1,outcome:m.partial===true?'partial':'speech',text:m.text||'',at:m.at||Date.now(),refined:m.refined===true,refineMs:m.refineMs??null};
         void voice(m.text,m.at,m.partial===true).catch(()=>log('语音匹配异常，本次已忽略。','warn'));
       }
       reply({ok:true});return;

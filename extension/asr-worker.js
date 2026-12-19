@@ -151,7 +151,7 @@ async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes
   wasm=await Module({locateFile:name=>new URL('vendor/'+name,self.location).href,print:()=>{},printErr:()=>{}});
   for(const[name,bytes]of Object.entries(prepared))wasm.FS.writeFile('/'+name,bytes);
   prepared=null;
-  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/stream-model.int8.onnx'},tokens:'/stream-tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:2.4,rule2MinTrailingSilence:0.8,rule3MinUtteranceLength:7});
+  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/stream-model.int8.onnx'},tokens:'/stream-tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:0.9,rule2MinTrailingSilence:0.4,rule3MinUtteranceLength:4});
   if(!engine.handle)throw Error('本地语音引擎初始化失败。');stream=engine.createStream();
   // SenseVoice int8 offline recognizer for final utterances. It is loaded from
   // the same verified model bytes already written into the WASM filesystem.
@@ -180,13 +180,14 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
   // from a sentence that only starts with one. Other speech uses normal endpoints.
   const settled=quiet>=6400?(engine.getResult(stream)?.text||'').normalize('NFKC').replace(/\s/g,''):'';
   const numberEnded=quiet>=6400&&/^(?:请|麻烦|帮我|现在)?(?:切换到|换到|切到|换)?[0-9零〇一二两三四五六七八九十百千]+号[。！？]?$/.test(settled);
-  if(numberEnded||quiet>=12800||frames>=112000||engine.isEndpoint(stream)){
+  if(numberEnded||quiet>=9600||frames>=112000||engine.isEndpoint(stream)){
     // Consume the last feature frames before reading a completed segment.
     stream.inputFinished();
     while(engine.isReady(stream))engine.decode(stream);
     const streamText=engine.getResult(stream)?.text?.trim()||'';
-    let text=streamText,refined=false;
+    let text=streamText,refined=false,refineMs=0;
     if(offlineEngine&&utterance.length&&shouldRefine(streamText)){
+      const refineStart=Date.now();
       try{
         let length=0;for(const p of utterance)length+=p.length;
         const all=new Float32Array(length);let at=0;for(const p of utterance){all.set(p,at);at+=p.length;}
@@ -195,12 +196,13 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
         const high=String(rr?.text||'').replace(/<\|[^|]*\|>/g,'').trim();
         if(high){text=high;refined=true;}
       }catch(e){post('refine-error',{message:String(e?.message||e).slice(0,120)});}
+      refineMs=Date.now()-refineStart;
     }
     const command=/^(?:换|切到|切换到|暂停弹卡|恢复弹卡|停止自动操作)/.test(text.replace(/[，。！？、\s]/g,''));
     // Export only counters outside the engine for ordinary speech. No transcript
     // is retained. Candidate commands still need strict parsing in background.
-    post('segment',{count:++segments,outcome:command?'command':text?'speech':'empty',text:text.slice(0,80),refined});
-    if(text)post('text',{text:text.slice(0,240),at:Date.now(),candidate:true,refined,streamText:refined?streamText.slice(0,120):undefined});
+    post('segment',{count:++segments,outcome:command?'command':text?'speech':'empty',text:text.slice(0,80),refined,refineMs});
+    if(text)post('text',{text:text.slice(0,240),at:Date.now(),candidate:true,refined,refineMs,streamText:refined?streamText.slice(0,120):undefined});
     stream.free();stream=engine.createStream();voice=false;quiet=0;frames=0;preRoll=[];utterance=[];lastPartial='';lastPartialAt=0;
   }
 }
