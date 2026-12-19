@@ -547,14 +547,22 @@ function scheduleAudioRecovery(retry){
   const delay=Math.min(30000,1500*2**(audioRecoveryAttempts-1));
   audioRecoveryTimer=setTimeout(async()=>{
     audioRecoveryTimer=null;
-    try{await audioStart(true,retry.streamId,retry.source);await log('大屏音频已自动恢复。','info');}
-    catch{if(wantListening)scheduleAudioRecovery(retry);}
+    try{await audioStart(true,retry.streamId,retry.source,true);await log('大屏音频已自动恢复。','info');}
+    catch{if(wantListening&&audioRecoveryAttempts<4)scheduleAudioRecovery(retry);else if(wantListening)await log('自动恢复监听失败，请重新点「开始监听」。','warn');}
   },delay);
 }
-async function audioStart(consent,providedStreamId,source='tab'){
+async function audioStart(consent,providedStreamId,source='tab',force=false){
   const runtime=state.runtime;
+  if(runtime.listening&&!force)return;
+  if(force){
+    audioGeneration++;
+    runtime.listening=false;
+    runtime.audioPhase='正在恢复大屏音频…';
+    runtime.audioStats=null;
+    lastAudioTickAt=0;
+    try{await chrome.runtime.sendMessage({to:'offscreen',type:'stop'}).catch(()=>{});}catch{}
+  }
   const generation=audioGeneration;
-  if(runtime.listening)return;
   if(!consent)throw Error('请确认戴耳机，且系统播放声音不会进入直播推流。');
   if(preparingModel)throw Error('语音模型正在准备，请等模型显示「已下载」。');
   const tab=await pickTab('screen');
@@ -592,6 +600,7 @@ async function audioStart(consent,providedStreamId,source='tab'){
     if(!result?.ok)throw Error(result?.message||'声音模块未响应，请重新打开插件再试。');
     runtime.listening=true;
     wantListening=true;
+    lastAudioTickAt=Date.now();
     audioRecoveryAttempts=0;
     audioRetryAt=0;
     runtime.audioPhase='本地识别运行中';
@@ -625,6 +634,7 @@ function diagnosticText(payload){
     `诊断重点: 最终文本=${JSON.stringify(rec.text||'')} 终审=${rec.refined?'SenseVoice':'流式'} 终审耗时=${rec.refineMs??'无'}ms 丢弃音频=${payload.audioStats?.dropped??0} 未命中记录=${(payload.voiceMisses||[]).length}`,
     `最近未命中: ${(payload.voiceMisses||[]).slice(-5).map(m=>`${m.reason}(${(m.candidates||[]).map(c=>c.seq).join('/')}) ${m.raw}`).join(' | ')||'无'}`,
     `疑似无触发词(最近${(payload.voiceNearMisses||[]).length}): ${(payload.voiceNearMisses||[]).slice(-3).map(m=>`${(m.candidates||[]).map(c=>`${c.seq}:${c.name}`).join('/')} ${m.raw}`).join(' | ')||'无'}`,
+    `近期终稿(最近${(payload.voiceFinals||[]).length}): ${(payload.voiceFinals||[]).slice(-12).map(x=>`${x.outcome||'speech'}:${x.text||'<空>'}`).join(' | ')||'无'}`,
     `商品总数: ${payload.products.length}（完整清单保留在 payload.products；文本仅列相关商品）`,
     `相关商品: ${relevant}`,
     `最近识别: ${JSON.stringify(payload.recognition)}`,
@@ -805,7 +815,7 @@ async function dispatchAction(m){await init();switch(m.type){
       live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
-      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),voiceNearMisses:(r.voiceNearMisses||[]).slice(-10),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
+      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),voiceNearMisses:(r.voiceNearMisses||[]).slice(-10),voiceFinals:(r.voiceFinals||[]).slice(-50),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
     };
     return {text:diagnosticText(payload),payload};
   }
@@ -892,7 +902,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       }
       reply({ok:true});return;
     }
-    if(m.type==='segment'){if(state?.runtime.listening)state.runtime.recognition={count:m.count,outcome:m.outcome,text:m.text||''};reply({ok:true});return;}
+    if(m.type==='segment'){if(state?.runtime.listening){const r=state.runtime;r.recognition={count:m.count,outcome:m.outcome,text:m.text||'',refined:m.refined===true,refineMs:m.refineMs??null};r.voiceFinals=[...(r.voiceFinals||[]),{at:Date.now(),outcome:m.outcome||'',text:m.text||'',refined:m.refined===true,refineMs:m.refineMs??null}].slice(-50);}reply({ok:true});return;}
     if(m.type==='model-state'){
       if(preparingModel&&state)state.runtime.model=m.state;
       if(preparingModel&&m.state?.state==='已下载')void serial(async()=>{

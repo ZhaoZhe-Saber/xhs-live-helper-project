@@ -163,8 +163,8 @@ async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes
   if(!offlineEngine.handle)throw Error('高精度语音模型初始化失败。');
   post('ready',{memoryBytes:wasm.HEAPU8.byteLength,modelBytes:TOTAL_BYTES,refine:true});
 }
-function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x*x;const loud=Math.sqrt(energy/pcm.length)>0.003;
-  if(!voice){preRoll.push(pcm);if(preRoll.length>3)preRoll.shift();if(!loud)return;voice=true;utterance=preRoll.slice();for(const p of preRoll)stream.acceptWaveform(16000,p);preRoll=[];}
+function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x*x;const loud=Math.sqrt(energy/pcm.length)>0.0015;
+  if(!voice){preRoll.push(pcm);if(preRoll.length>6)preRoll.shift();if(!loud)return;voice=true;utterance=preRoll.slice();for(const p of preRoll)stream.acceptWaveform(16000,p);preRoll=[];}
   else {stream.acceptWaveform(16000,pcm);utterance.push(pcm);if(utterance.length>480)utterance=utterance.slice(-480);}
   frames+=pcm.length;quiet=loud?0:quiet+pcm.length;
   while(engine.isReady(stream))engine.decode(stream);

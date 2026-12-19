@@ -161,7 +161,7 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
   if(trigger&&NEGATIVE.test(s.slice(Math.max(0,trigger.index-12),trigger.index)))return {type:'none',reason:'negated',text:s};
   if(!trigger&&strictTrigger)return {type:'none',reason:'no-trigger',text:s};
   let target='';
-  if(trigger){target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');if(!target||/^[吧啊呀吗呢了的哦嗯]+$/.test(target))target=s.slice(0,trigger.index).replace(/^[\s，,。！？!?、]+/,'');}
+  if(trigger)target=s.slice(trigger.index+trigger.length).replace(/^[\s，,。！？!?、]+/,'');
   else{
     const link=[...s.matchAll(new RegExp(`([${NUM_CHARS}]{1,6})号(?:链接|链积|链继|链级|连接|节价|价格|节)`,'g'))].at(-1);
     const before=link?s.slice(0,link.index):'';
