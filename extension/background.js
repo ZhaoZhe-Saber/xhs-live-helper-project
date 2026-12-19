@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
@@ -503,6 +503,13 @@ async function voice(text,recognizedAt,partial=false){
     r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
   }else if(cmd.type==='none'&&(hasTrigger||carry)){
     r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:cmd.reason||'',hint:commandHint(cmd),candidates:(cmd.candidates||[]).slice(0,3).map(c=>({seq:c.product?.seq??null,name:c.product?.mainAlias||c.product?.name||'',score:c.score??null,label:c.label||''}))}].slice(-20);
+  }else if(cmd.type==='none'&&!partial&&!hasTrigger&&!carry&&r.products?.length){
+    // A product name spoken without the wake word must not execute, but record
+    // the near-match candidate so a missed/misheard trigger is diagnosable.
+    const probe=matchProductText(text,r.products,{allowStatement:true});
+    if(probe.type==='switch'||probe.reason==='ambiguous'){
+      r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:'no-trigger-candidate',hint:'检测到商品名但没有触发词，未切换。',candidates:[...(probe.type==='switch'?[{product:probe.product,score:probe.score??null,label:''}]:probe.candidates||[])].slice(0,3).map(c=>({seq:c.product?.seq??null,name:c.product?.mainAlias||c.product?.name||'',score:c.score??null,label:c.label||''}))}].slice(-20);
+    }
   }
   if(cmd.type==='none'){
     if(!partial&&(hasTrigger||carry))await log(`语音未命中：${text} → ${cmd.reason||commandHint(cmd)}`,'warn');

@@ -151,7 +151,7 @@ async function initialize(cachedOnly=false){if(engine){post('ready',{memoryBytes
   wasm=await Module({locateFile:name=>new URL('vendor/'+name,self.location).href,print:()=>{},printErr:()=>{}});
   for(const[name,bytes]of Object.entries(prepared))wasm.FS.writeFile('/'+name,bytes);
   prepared=null;
-  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/stream-model.int8.onnx'},tokens:'/stream-tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:0.9,rule2MinTrailingSilence:0.4,rule3MinUtteranceLength:4});
+  engine=createOnlineRecognizer(wasm,{featConfig:{sampleRate:16000,featureDim:80},modelConfig:{zipformer2Ctc:{model:'/stream-model.int8.onnx'},tokens:'/stream-tokens.txt',numThreads:1,provider:'cpu',debug:0,modelingUnit:'cjkchar'},decodingMethod:'greedy_search',maxActivePaths:4,enableEndpoint:1,rule1MinTrailingSilence:0.6,rule2MinTrailingSilence:0.3,rule3MinUtteranceLength:4});
   if(!engine.handle)throw Error('本地语音引擎初始化失败。');stream=engine.createStream();
   // SenseVoice int8 offline recognizer for final utterances. It is loaded from
   // the same verified model bytes already written into the WASM filesystem.
@@ -180,7 +180,7 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
   // from a sentence that only starts with one. Other speech uses normal endpoints.
   const settled=quiet>=6400?(engine.getResult(stream)?.text||'').normalize('NFKC').replace(/\s/g,''):'';
   const numberEnded=quiet>=6400&&/^(?:请|麻烦|帮我|现在)?(?:切换到|换到|切到|换)?[0-9零〇一二两三四五六七八九十百千]+号[。！？]?$/.test(settled);
-  if(numberEnded||quiet>=9600||frames>=112000||engine.isEndpoint(stream)){
+  if(numberEnded||quiet>=6400||frames>=112000||engine.isEndpoint(stream)){
     // Consume the last feature frames before reading a completed segment.
     stream.inputFinished();
     while(engine.isReady(stream))engine.decode(stream);
