@@ -346,7 +346,8 @@ $('talk-track')?.addEventListener('click',async()=>{
 $('talk-track-copy')?.addEventListener('click',async()=>{
   const v=$('talk-track-output')?.value||'';
   if(!v){notify('请先生成话术简报。');return;}
-  await copyText(v);notify('话术简报已复制。');
+  await copyText('请基于以下千帆助手讲解简报，为主播生成3条口语化、不重复、可直接照读的讲解话术（每条15-40字）：\n\n'+v);
+  notify('话术简报已复制，可直接粘贴给 agent 生成话术。');
 });
 const versionNode=$('version');if(versionNode)versionNode.textContent=`V${chrome.runtime.getManifest().version}`;
 void refresh();setInterval(()=>void refresh(),900);
