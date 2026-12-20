@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
+﻿import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
@@ -361,7 +361,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(res.already||res.skipped){
     await log(res.message,res.skipped?'warn':'info');
     if(task.kind==='card'){q.current=null;r.current=null;stopCardLoop();void saveRuntime();}
-    else if(task.kind==='switch'&&res.already&&!res.dry){r.current=task.product;q.current=task.product;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;startCardLoop();void saveRuntime();}
+    else if(task.kind==='switch'&&res.already&&!res.dry){r.current=task.product;q.current=task.product;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;startCardLoop();void saveRuntime();}
     return {...res,ok:false,skipped:true};
   }
   if(res.dry){await log(res.message||`试运行：应讲解${task.product.seq}号；未点击。`);return res;}
@@ -370,7 +370,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       if(r.current&&(r.current.id!==task.product.id||r.current.seq!==task.product.seq))recordExplainEnd(r.current);
       r.current=task.product;
       r.lastProductClick={seq:task.product.seq,at:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt};
-      r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=res.clickedAt+18000;
+      r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=res.clickedAt+20000;
       await log(`已点击讲解${task.product.seq}号，开始循环弹卡。`);
       startCardLoop();
       recordAnalytics({type:'switch',id:task.product.id,seq:task.product.seq,name:task.product.name,clickedAt:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt});
@@ -378,7 +378,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       void probePlatform(true);
       void saveRuntime();
     }else if(task.kind==='card'){
-      lastCardClick=res.clickedAt||Date.now();nextCardAt=lastCardClick+18000;r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
+      lastCardClick=res.clickedAt||Date.now();nextCardAt=lastCardClick+20000;r.cardClicks=(r.cardClicks||0)+1;cardMisses=0;
       if(r.cardClicks===1||r.cardClicks%20===0)await log(`已弹卡${task.product.seq}号（本商品第${r.cardClicks}次）。`);
       recordAnalytics({type:'card',id:task.product.id,seq:task.product.seq,name:task.product.name,count:r.cardClicks});
     }
@@ -427,11 +427,11 @@ async function adoptManualExplain(){
   if(prevSeq!==p.seq&&!recentMisses.length&&recentAttempts.length)await log(`检测到手动切到${p.seq}号；关联最近语音尝试${recentAttempts.length}条，已记入手动修正。`,'info');
   if(r.current)recordExplainEnd(r.current);
   r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
-  q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;
+  q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;
   startCardLoop();
   recordAnalytics({type:'explain-start',id:p.id,seq:p.seq,name:p.name,manual:true});
   void probePlatform(true);
-  void log(`检测到讲解${p.seq}号，18秒后开始弹卡循环。`);
+  void log(`检测到讲解${p.seq}号，20秒后开始弹卡循环。`);
 }
 async function probePlatform(force=false){
   if(platformProbePending||!state?.runtime?.enabled||!state.runtime.session)return;

@@ -45,6 +45,7 @@
 | 2026-12-20：抽奖已 success，日志仍有“中控未读到确定发起”误导 | 同一时段后续重复/窗口检查 skipped 被当 warn 原样记录 | v1.1.29 processQueue lottery：若120秒内已有 success，把该 skipped 文案改成“同一时段已有抽奖成功记录，本次重复检查已跳过”，skipped 以 info 级别记录；不把抽奖 skipped 当语音失败 |
 | 2026-12-20：手动修正显示 `无→105号` 但不知上次说了什么 | 旧 manual override 只显示数量 | v1.1.29 诊断行追加“最后: <voiceAttempt raw>”；告警/手动改商品必须结合近期 misses/attempts/finals 分析 |
 | 2026-12-20：日志大量“看到星光轨迹/看到钻香十字” | ASR 把换到听成看到；v1.1.28 软触发 score≥.97 后可用 | `看到`仅完整数字号或完整商品名≥.97（≤6字）；不是裸商品名自动切换 |
+| 2026-12-20：用户要求弹卡间隔放宽，避免讲完/切换后过早弹卡造成错位 | 原18秒过短；触发后页面确认延迟 | v1.1.30 全链 `18000→20000`、日志“20秒后开始弹卡循环”；用户明确要求，不要回退 |
 | 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
 | 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
 | 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |
