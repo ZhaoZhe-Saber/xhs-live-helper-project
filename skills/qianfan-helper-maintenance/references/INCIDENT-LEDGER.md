@@ -1,0 +1,53 @@
+# 事故/修复账本（第一版到 v1.1.26）
+
+按“症状 → 根因 → 修复/测试 → 不要回退”记录。复盘新问题时先查这里，避免重复走弯路。
+
+## 语音/识别/模型
+
+| 症状 | 根因 | 修复/回归 |
+|---|---|---|
+| 语音“换到19号”被 ambiguous | 句中“项链”等类目词命中了其他商品 | 数字唯一命中优先于 exact 类目冲突；`parser` 测试 |
+| 语音“播点蝴蝶解”错切 22 号日落蝴蝶 | 短片段“蝴蝶”的 exact 分数压过全名 pinyin | 目标前 10 字窗口 + 匹配覆盖度权重（`0.3+0.7*coverage`） |
+| 花印鎏章说成花印流张 → 18 号花甸藏珠 | 旧 `TRIGGER_ONLY_ALIASES` 的单字“花”在 exact 名称前命中 | ASR 别名降级到 exact/数字之后；≤2字别名整句匹配 |
+| 波点蝴蝶结 126/127 ambiguous | 两个商品同名 | 同 mainAlias 取最大 seq（最新）；显式编号仍可选旧款 |
+| 其他近音 ambiguous | 相似商品/留白阈值 | 近音同分取较早 seq；覆盖度/焦点窗口；仍不冒然选 |
+| “换到拉丝金环”等近音错 | 小模型 streaming zipformer small-ctc（26MB）错觉 | 换为两段式：streaming + SenseVoice-int8 2025-09-09 整句复识别（v1.1.15） |
+| 识别后响应慢 | 旧端点 `rule1MinTrailingSilence:2.4`；匹配本身 2-4ms | 端点收紧；v1.1.20 0.4s 完整句；v1.1.23 不完整句最多 0.8s（避免“来换到母”截断） |
+| 某次命令日志完全没有 | 空终稿、无触发词、partial 没被记录 | 增加 `voiceFinals`（空态也记）与 `voiceAttempts`（partial/final 带触发尝试）；诊断顶部 `近期终稿/语音尝试` |
+| `no-trigger-candidate` 把未命中刷成20条 | 对普通口语也记录 near candidate | 单独 `voiceNearMisses`、仅高置信；不污染 `voiceMisses` |
+| 花印鎏章第一次没触发，第二次好 | SenseVoice 终稿漏了“换到”，只剩商品名 | v1.1.24 流式终稿作 alternate：终稿没触发但流式有触发且匹配≥.9才用；仍严格触发词 |
+| 句尾“换到”支持（v1.1.21） | 误加的能力 | 用户明确说不需要、不是业务条件；v1.1.22 已撤销，测试断言不得反向触发 |
+| `来换到母` no-match | 0.4s 静音截断，只收到“母” | 自适应端点：不足6字/无号最多等0.8s；回复“贝母四叶”等 |
+| 低音量/快语速 | RMS 门槛/预录/端点 | v1.1.22 门槛 0.003→0.0015、预录 0.3→0.6s；真实噪声/低音量 ground truth 仍未确认 |
+| audio `dropped:2/outstanding:12` | SenseVoice 终审阻塞 Worker 时音频队列 12 溢出 | v1.1.19 队列上限 120；`dropped` 应监控 |
+| 模型下载慢，刷新页面停止 | 264MB 走网络/offscreen；旧缓存误报已下载 | 本机把 4 个模型放 `extension/models/`；模型版本 `sensevoice-2025-09-09-v2`；旧 26MB 缓存不再算就绪；本机 prepare 实测约4秒 |
+| 长播与自动恢复 | 看门狗 `audioStart` 在 `runtime.listening=true` 时直接返回却写“已恢复” | v1.1.22 force 模式：停旧 offscreen/递增 generation/重建；失败 4 次提示；更新 `lastAudioTickAt` |
+
+## 页面点击/任务/掉线
+
+| 症状 | 根因 | 修复/回归 |
+|---|---|---|
+| 弹卡后页面状态中断→突然不监听 | `card uncertain` 落到 `else shutdown` | v1.1.5 起 card uncertain 只停当前 card，不 shutdown |
+| 41→40 后还弹41卡 | card 点击前没复查 41 是否仍讲解；手动切换 adopter 与 card 竞争 | v1.1.24 card 点击前、滚动后复查 explaining；products-changed 后立即 `adoptManualExplain`；旧任务不清理新 current |
+| 切换讲解后 `点击后页面状态中断` 再次全停 | `switch uncertain` 仍落入 `else shutdown`（v1.1.25 截图） | **v1.1.26** 对 switch 不确定只 log/返回，不 shutdown；监听保持 |
+| 手动切换未及时 adopt | 仅 tick 轮询；q.busy/pumping/时序 | products-changed 触发 `adoptManualExplain`；content 重新校验当前商品 |
+| 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
+| 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
+| 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |
+| `tabs.sendMessage... No matching signature` | API invocation 同步/异步错误未兜住 | `message()` 用 `try/await/catch` 返回 null |
+| `runtime.listening` 是 true 但实际无音频 | 看门狗空转（见上） | force audioStart；成功后 `lastAudioTickAt=now`；日志明确成功/失败 |
+| 语音切走后讲解时长 0 | `voice()` 先清 `r.current`，旧 explain-start 未闭合 | 在 `r.current=null` 前 `recordExplainEnd(r.current)`；分析会话带 session |
+
+## 识别/模型事实与坑
+
+- 早期：streaming-zipformer-small-ctc-zh-int8-2025-04-01（26MB），适合做 VAD/端点，但中文原始错字太多；仅加别名无效，必须以强 ASR 为主。
+- 现行：streaming small 端点+临时字幕，SenseVoice-int8 2025-09-09（237MB）整句复识别；模型路径 `extension/models/model.int8.onnx`、`tokens.txt`、`stream-model.int8.onnx`、`stream-tokens.txt`；哈希/大小见 `VOICE-ASR-PLAYBOOK.md`。
+- SenseVoice 仍有同音错误（贝母四叶→贝母四夜、花甸藏珠→花店藏珠），由商品词典/近音匹配补；不能保证所有低音量/噪声。
+- 绝对不要退回只做别名补丁、取消触发词、或把 partial 直接执行。
+
+## 测试/发布坑
+
+- 浏览器测试会因模型版本校验提前重置状态 etc.；v1.1.17 改模型版本时曾因把 `modelReady` 加到 session restore 条件导致 browser test 失败，已恢复为只影响 model state/listening，不阻止 session restore。
+- v1.1.19 曾把诊断 payload 的错误候选塞入 `voiceMisses`，导致未命中=20 的假象；已拆 `voiceNearMisses`。
+- 本地 git 历史与 GitHub remote 常分叉（remote 由 API 生成不同 commit hash）：推新版本必须用当前 remote head 作 parent，不能复用旧 parent（会 422 not fast-forward）。
+- 本地 `extension/models/model.int8.onnx`/`tokens.txt` 是旧 tracked 文件被本地覆盖后 `skip-worktree`；不要 `git add -A` 提交 237MB 模型；模型目录在 `.gitignore`。

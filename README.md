@@ -53,9 +53,19 @@ npm test
 # $env:M0_PLAYWRIGHT='<playwright-core 路径>'; npm run test:browser
 ```
 
-当前基线：**101 项单元测试 / 41 项浏览器测试**。
+当前基线：**112 项单元测试 / 41 项浏览器测试**。
 
 测试只访问本地模拟中控，不等同于真实直播长测；真实抽奖、长时间监听及 macOS 真机仍需按实际环境验收。
+
+## 维护技能
+
+长期维护/迭代本项目的压缩上下文技能已沉淀在：
+
+- [`skills/qianfan-helper-maintenance/SKILL.md`](skills/qianfan-helper-maintenance/SKILL.md)（完整版）
+- `.agents/skills/qianfan-helper-maintenance/SKILL.md`（Codex 入口）
+- `.claude/skills/qianfan-helper-maintenance/SKILL.md`（Claude 入口）
+
+技能包含用户协作契约、历史事故根因、语音/音频/SenseVoice 两段式排查手册、数据分析与爆款公式、测试发布流程。
 
 ## 版本命名说明
 
