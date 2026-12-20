@@ -447,10 +447,17 @@
         if(explaining(explain))return {ok:true,already:true,dry:!m.allowWrite,message:`${p.seq}号已在讲解，未点击。`};
         if(!m.allowWrite)return {ok:true,dry:true,message:`试运行：讲解${p.seq}号，未点击。`};
         if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
-        try{row.scrollIntoView({block:'center',behavior:'instant'});}catch{}await sleep(150);
         if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
-        const current=productRow(m.product);
-        if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,message:`准备点击时${m.product.seq}号已不在原位置（可能被手动切换或列表刷新），本次未点击。`};
+        // Do not scroll before clicking: rows() already contains only visible
+        // rows, and scrollIntoView can detach/reorder Ant rows, causing a false
+        // "不在原位置" even though the target never moved.
+        let current=row.isConnected?{row,p}:productRow(m.product);
+        for(let i=0;!current&&i<3;i++){await sleep(100);current=productRow(m.product);}
+        if((!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)&&row.isConnected){
+          const oldExplain=buttons(row).explain;
+          if(oldExplain.length===1&&explaining(oldExplain[0]))return {ok:true,already:true,message:`${p.seq}号已在讲解，未点击。`};
+        }
+        if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq)return {ok:false,skipped:true,message:`${m.product.seq}号已不在当前列表，本次未点击。`};
         const freshRow=current.row,latestExplain=buttons(freshRow).explain[0];
         if(!latestExplain||!/^(讲解|开始讲解)$/.test(label(latestExplain)))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
         const clickedAt=Date.now();
@@ -486,9 +493,10 @@
       if(state!=='ready'||disabled(card))return {ok:true,waiting:true,reason:'card-disabled'};
       if(!m.allowWrite)return {ok:true,dry:true,message:`试运行：应弹卡${p.seq}号，未点击。`};
       if(!armed.productsAccepted)throw Error('商品点击尚未验收，禁止真实操作。');
-      try{card.scrollIntoView({block:'center',inline:'center',behavior:'instant'});}catch{}await sleep(150);
+      // Do not scroll into view here either: rows()/cardButton already require
+      // visible controls, and scrolling can make the row identity check fail.
       if(m.deadline&&Date.now()>=m.deadline)return {ok:true,dry:true,message:'单次商品授权已过期，未点击。'};
-      const current=productRow(m.product);
+      const current=row.isConnected?{row,p}:productRow(m.product);
       const liveExplain=current?buttons(current.row).explain:[];
       if(!valid()||!current||current.p.id!==m.product.id||current.p.seq!==m.product.seq||liveExplain.length!==1||!explaining(liveExplain[0]))return {ok:false,skipped:true,reason:'card-changed',message:`${m.product.seq}号已停止讲解或被切换，本次弹卡已取消，没有误点。`};
       const freshCard=cardButton(current.row);

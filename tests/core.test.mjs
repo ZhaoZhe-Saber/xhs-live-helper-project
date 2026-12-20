@@ -227,3 +227,5 @@ test('短片段不压过长商品名',()=>{const p=[{seq:22,id:'a',name:'日落�
 test('商品名后长句不稀释近音命中',()=>{const p=[{seq:128,id:'a',name:'银杏裙摆',mainAlias:'银杏裙摆',aliases:[]},{seq:108,id:'b',name:'金枝麦穗',mainAlias:'金枝麦穗',aliases:[]},{seq:131,id:'c',name:'贝母四叶',mainAlias:'贝母四叶',aliases:[]}];assert.equal(parseCommand('来而是我们给你们是多加几个换道人性群吧然后除了我们的这个精枝卖色',p,{strictTrigger:true}).product?.seq,128);assert.equal(parseCommand('背面的光感来换到贝姆斯也之后我爹妹也加上这样我们给你做的是一个比较偏长的',p,{strictTrigger:true}).product?.seq,131);});
 
 test('句尾换到不应触发，不保留反向触发能力',()=>{const p=[{seq:118,id:'a',name:'海星耳骨夹',mainAlias:'海星耳骨夹',aliases:[]}];const a=parseCommand('这个是新儿骨甲换到',p,{strictTrigger:true});const b=parseCommand('这个是新儿骨甲换到吧',p,{strictTrigger:true});assert.notEqual(a.type,'switch');assert.notEqual(b.type,'switch');});
+
+test('ASR把换到听成看到时只在完整短命令下软触发',()=>{const p=[{seq:19,id:'a',name:'芒星圆盘',mainAlias:'芒星圆盘',aliases:[]}];assert.equal(parseCommand('看到十九号',p,{strictTrigger:true}).product?.seq,19);assert.notEqual(parseCommand('看到十九号吧这个好看吗我非常喜欢',p,{strictTrigger:true}).type,'switch');});

@@ -487,13 +487,11 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
   if(!r.enabled||!r.listening)return;
   const hasTrigger=hasTriggerPhrase(text),short=[...normalize(text)].length<=10;
   if(hasTrigger)triggerUntil=Date.now()+5000;
-  const carry=!hasTrigger&&short&&Date.now()<triggerUntil&&[...normalize(text)].length<=6&&!/^(?:我们|你们|大家|然后|这个|那个|对吧|好的|可以|看一下|就是|这是|它|他|她)/.test(normalize(text));
+  // Strict wake phrase only. Carry-over and remembered partial targets caused
+  // switches without "换到" (e.g. "六号链接"/"光显住"); never re-enable them.
+  const carry=false;
   const triggerText=hasTrigger?triggerTarget(text):'';
   let parseText=text;
-  if(!hasTrigger&&pendingTarget&&Date.now()-pendingTarget.at<6000&&short){
-    parseText=`换到${pendingTarget.text}${text}`;
-    pendingTarget=null;
-  }else if(carry)parseText=`换到${text}`;
   let cmd=parseCommand(parseText,r.products||[],{partial,strictTrigger:true});
   let usedAlternate='';
   if(!partial&&cmd.type==='none'&&alternate&&alternate!==text){
@@ -508,7 +506,6 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
     cmd=parseCommand(parseText,snapshot.products,{partial,strictTrigger:true});
   }
   if(!partial&&cmd.type==='switch'){triggerUntil=0;pendingTarget=null;}
-  else if(cmd.type==='none'&&hasTrigger&&triggerText&&[...triggerText].length<=3&&[...triggerText].length>=1)pendingTarget={text:triggerText,at:Date.now()};
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
   const diagAt=Date.now();
   r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:diagAt,raw:text,normalized:normalize(text),trigger:hasTrigger||carry,triggerWord:triggerText||'',carry,strictTrigger:true,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||'',latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null,rms:r.audioStats?.rms??null,dropped:r.audioStats?.dropped??null,outstanding:r.audioStats?.outstanding??null}].slice(-20);

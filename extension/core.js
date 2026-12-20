@@ -158,6 +158,22 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
     const fallback=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到/g)].at(-1);
     if(fallback)trigger={index:fallback.index,length:2};
   }
+  // ASR commonly hears 换到 as 看到. Only accept it as a soft trigger when the
+  // rest is a complete number command or a product match; plain "看到…" chatter
+  // must never switch a product.
+  if(!trigger){
+    const soft=[...s.matchAll(/看到|看道|看倒|砍到|堪到|康到/g)].at(-1);
+    if(soft){
+      const tail=s.slice(soft.index+2).replace(/^[\s，,。！？!?、]+/,'');
+      const numberLike=/^[0-9零〇一二两三四五六七八九十百千]{1,5}号(?:链接|链解|链节|链件|连接)?$/.test(tail);
+      let productLike=false;
+      if(!numberLike&&[...tail].length>=2&&[...tail].length<=6){
+        const sub=matchProductText(tail,list,{partial:false,allowStatement:false});
+        productLike=sub.type==='switch'||sub.reason==='ambiguous';
+      }
+      if(numberLike||productLike)trigger={index:soft.index,length:2};
+    }
+  }
   if(trigger&&NEGATIVE.test(s.slice(Math.max(0,trigger.index-12),trigger.index)))return {type:'none',reason:'negated',text:s};
   if(!trigger&&strictTrigger)return {type:'none',reason:'no-trigger',text:s};
   let target='';

@@ -40,12 +40,16 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 | 弹卡旧商品、切换不确定导致 shutdown、抽奖冲突、页面 DOM、任务队列 | `references/INCIDENT-LEDGER.md` 和 `references/PROJECT-MAP.md` |
 | 数据看板为空、场次统计、平台字段、窗口 GPM、爆款/潜在爆款 | `references/ANALYTICS-HOT-ALGORITHM.md` |
 | 改版本、测试、浏览器实跑、GitHub 发布、本机模型文件 | `references/RELEASE-AND-VALIDATION.md` |
+| 用户只发日志/截图/录屏、如何更快定位、如何自迭代 Skill | `references/WORKFLOW-AND-EVOLUTION.md` |
+| 以后做抖音直播中台助手、搭建工具 Skill | `references/FUTURE-DOUYIN-ASSISTANT.md` |
 | 需要项目结构、函数入口、全局状态 | `references/PROJECT-MAP.md` |
 
 ## 3. 绝不能回归的红线（踩过坑）
 
-- **严格触发词**：没有“换到/换道/换倒/欢到/还到…”等触发词不得执行裸商品名；**不支持句尾触发**（用户明确拒绝过）。
+- **严格触发词**：没有“换到/换道/换倒/欢到/还到…”等触发词不得执行裸商品名；**不支持句尾触发**（用户明确拒绝过）；**禁止 carry 续接/pendingTarget 拼接**（用户反馈没说“换到”却切到别的商品，日志中“六号链接/光显住”直接命中就是它）。
 - **partial 不执行切换**：只有 final 才可信；partial 只能用于记录/提示。
+- **不要滚动后再用 productRow 强校验目标**：rows() 已只含可见行，scrollIntoView 会让 Ant 行重排/短暂分离，出现 false “准备点击时不在原位置”；直接用已匹配且 connected 的行，或短重试/已讲解兜底。已修复 2026-12-20。
+- **语音切换不确定不能 shutdown**：v1.1.26 修 `switch uncertain` 落入 else shutdown；只记录并监听继续。
 - **数字优先**：明确“19号/十号链接”不能被“项链/耳钉”等类目词变成 ambiguous。
 - **名称优先级**：数字 → 精确商品名/主简称 → ASR 别名 → 模糊匹配；短别名（≤2字）只能整句命中。
 - **同名商品**：默认取编号最大（最新）；要旧款必须说编号。
@@ -91,12 +95,13 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.1.26）
+## 7. 当前交接状态（截至 v1.1.27）
 
-- 最近本地提交：`002ee90`（skill 沉淀）；v1.1.26 修复为 `04a854a`。远端最新含 skill 的提交：`e23b7ab`（v1.1.26 + skill）。
+- 最近本地提交：`2e75fca`（v1.1.27：禁止 carry 续接、移除点击前滚动、软识别“看到”触发）。远端含 skill 的最新提交见 README/GitHub。
 - 模型已放本机 `extension/models/`（4 个文件，约 264 MB），无需重新下载；首次/升级后点「准备语音模型」约 4 秒。
 - 未完全解决的真实问题：
   - `花印鎏章/花甸藏珠` 等可能 ASR 丢触发词/只出部分文本；靠 `voiceAttempts / voiceFinals` 日志定位，别硬猜；
+  - 软触发“看到”只允许后接完整数字号或完整商品名（≤6字），普通“看到…”不得切换；true“换到”仍为主路径；
   - 5 小时真实长播、真实低音量/快语速、平台 SKU 快照抓取均未最终验证；
   - 抽奖偶发 skipped/窗口状态变化，独立于语音，不要误判为监听断线。
 
@@ -130,3 +135,15 @@ Vx.y.z 已交付：<一句话根因/结论>。
 - `references/VOICE-ASR-PLAYBOOK.md` — 模型/音频/诊断/调优
 - `references/ANALYTICS-HOT-ALGORITHM.md` — 数据/窗口/GPM/爆款公式与当前证据
 - `references/RELEASE-AND-VALIDATION.md` — 测试、模型文件、GitHub API 发布
+- `references/WORKFLOW-AND-EVOLUTION.md` — 用户报错→诊断→修复→自迭代流程、截图/录屏取证、日志对接
+- `references/FUTURE-DOUYIN-ASSISTANT.md` — 抖音直播中台/搭建工具 Skill 的复用骨架与调研项
+
+## 10. Skill 自迭代（每次实际修复后必做）
+
+每次真实修复后，必须：
+
+1. 把新的「症状→根因→修复→回归测试」追加到 `references/INCIDENT-LEDGER.md`；不删除旧教训，被用户否决的（如句尾触发、carry 续接）明确标“禁止”。
+2. 更新主 `SKILL.md` 的“当前交接状态”、相关红线或分流；主文件保持短，细节放 references。
+3. 新诊断字段要同步写进 `VOICE-ASR-PLAYBOOK.md` / `WORKFLOW-AND-EVOLUTION.md`，让“用户发诊断→agent定位”的链路更短。
+4. 提交并推送 GitHub；检查 `.agents/` 与 `.claude/` 入口相对路径仍有效。
+5. 不能只把这次问题修掉不写账本——那等于没让 Skill 变强。用户之后每次发日志/截图/视频，按 `WORKFLOW-AND-EVOLUTION.md` 第一轮顺序读取，别让用户重复解释上下文。

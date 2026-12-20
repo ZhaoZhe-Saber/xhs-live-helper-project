@@ -31,6 +31,11 @@
 | 41→40 后还弹41卡 | card 点击前没复查 41 是否仍讲解；手动切换 adopter 与 card 竞争 | v1.1.24 card 点击前、滚动后复查 explaining；products-changed 后立即 `adoptManualExplain`；旧任务不清理新 current |
 | 切换讲解后 `点击后页面状态中断` 再次全停 | `switch uncertain` 仍落入 `else shutdown`（v1.1.25 截图） | **v1.1.26** 对 switch 不确定只 log/返回，不 shutdown；监听保持 |
 | 手动切换未及时 adopt | 仅 tick 轮询；q.busy/pumping/时序 | products-changed 触发 `adoptManualExplain`；content 重新校验当前商品 |
+| 2026-12-20：`准备点击时119/127号已不在原位置` 频繁假失败 | switch 分支 `scrollIntoView`+150ms 后重新 `productRow` 强校验；Ant 行重排/短暂分离/已讲解状态导致 false skip | v1.1.27 移除点击前滚动与 sleep；用已匹配且 connected 的 row，缺失重试最多3次，若旧 row 仍“讲解中”返回 already；card 分支也取消滚动 |
+| 2026-12-20：没说“换到”却切到别的商品（如“六号链接”→“6号”、“光显住”→“100号”） | `carry` 续接 + `pendingTarget` 拼接把近期触发词的短句当命令 | v1.1.27 设 `carry=false` 并删除 pendingTarget 拼接/设置；严格触发词 only；不得恢复 |
+| 2026-12-20：已触发成功仍显示“语音未命中/ambiguous”的假报错 | 前一次长句/旧任务 miss 日志留存；切换/旧任务与手动已讲解竞争，且 content 返回 skipped 而非 already | 去掉点击前 scroll 的 false skip；旧 row 仍讲解返回 already（info）；v1.1.26 switch uncertain 不 shutdown；诊断保留 `语音尝试` 看 P/F 验证是否真的已成功 |
+| 2026-12-20：触发延迟严重 | switch/card 点击前 `scrollIntoView+150ms`，且端点/终审等待 | v1.1.27 移除 scroll+150ms；完整短句0.4s、其他最多0.8s；SenseVoice终审0.4-0.6s；匹配本身毫秒 |
+| 2026-12-20：v1.1.25 日志显示 P:switch(81) 等但无实际切换 | partial 的 P: 记录只是诊断，不执行；携带/旧任务也可能造成假报错 | 仍只 final 执行；不要把 `语音尝试` 的 P: 当成功/失败 |
 | 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
 | 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
 | 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |
