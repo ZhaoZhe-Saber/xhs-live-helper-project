@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.2.4）
+## 7. 当前交接状态（截至 v1.2.5）
 
+- **v1.2.5：Talk-Track 只取当前商品讲解窗口**：`talk-track` 用当前商品最近一次 `explain-start` 之后的 `voiceFinals`，避免别的商品口播混入话术；`history.windowStart` 记录起点。仍只读。
 - **v1.2.4：Talk-Track 本地词典纠错**：`correctTalkTranscripts()` 用 `ASR_ALIASES` 把已知误听还原成规范商品词（拉斯金环→拉丝金环、叠结礼物→蝶结礼物…），`correctionStatus='local-dictionary'`；纯本地无网络，真正语义纠错仍属 Phase 3 LLM/agent。
 - **v1.2.3：Talk-Track Phase 2 只读入口**：Side Panel 新增「讲解话术」折叠块（生成/复制简报），调用 `talk-track` action，展示商品/卖点/本场历史/近8条原话/prompt；纯只读、不改现有切换/弹卡/抽奖路径；浏览器渲染测试通过。
 - **v1.2.2：Talk-Track Phase1 增强（只读）**：`buildTalkTrackBrief` 新增 `history`（本场该商品 explainCount/switchCount/cardCount/explainDurationMs，来自 `state.analytics` 只读汇总），写入 brief 与 prompt；不写状态、不虚构；单测覆盖 history 透传。

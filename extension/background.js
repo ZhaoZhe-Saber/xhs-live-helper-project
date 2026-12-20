@@ -896,17 +896,24 @@ async function dispatchAction(m){await init();switch(m.type){
   case 'talk-track':{
     const r=state.runtime;
     const product=r.current||(r.products||[]).find(p=>p.seq===(r.lastProductClick?.seq))||(r.products||[])[0]||null;
-    const transcripts=(r.voiceFinals||[]).slice(-50).map(x=>x?.text||'').filter(Boolean);
+    const evs=(state.analytics||[]).filter(e=>product&&(e.id===product.id||e.seq===product.seq));
+    // Prefer the current product's latest explain window so the brief talks
+    // about THIS product instead of mixing in other products' chatter.
+    const exps=evs.filter(e=>e.type==='explain-start');
+    const windowStart=exps.length?exps[exps.length-1].at:0;
+    const allFinals=(r.voiceFinals||[]).slice(-50);
+    const finals=windowStart?allFinals.filter(x=>(x?.at||0)>=windowStart):allFinals;
+    const transcripts=finals.map(x=>x?.text||'').filter(Boolean);
     let metrics=null;
     const sku=(state.analytics||[]).filter(e=>e.type==='platform-sku'&&product&&(e.id===product.id||e.seq===product.seq));
     const latest=sku.at(-1);
     if(latest)metrics=latest.metrics||latest;
-    const evs=(state.analytics||[]).filter(e=>product&&(e.id===product.id||e.seq===product.seq));
     const history={
-      explainCount:evs.filter(e=>e.type==='explain-start').length,
+      explainCount:exps.length,
       switchCount:evs.filter(e=>e.type==='switch').length,
       cardCount:evs.filter(e=>e.type==='card').length,
-      explainDurationMs:evs.filter(e=>e.type==='explain-end').reduce((n,e)=>n+(Number(e.durationMs)||0),0)
+      explainDurationMs:evs.filter(e=>e.type==='explain-end').reduce((n,e)=>n+(Number(e.durationMs)||0),0),
+      windowStart:windowStart||null
     };
     return {brief:buildTalkTrackBrief({product,transcripts,metrics,history}),collectedAt:Date.now()};
   }
