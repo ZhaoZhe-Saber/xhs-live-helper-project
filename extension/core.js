@@ -413,6 +413,18 @@ export function canCommitPartial(cmd,products=[]){
   if(!alias||[...text].length>[...alias].length+2)return false;
   return [...text].length<=7;
 }
+// Deterministic, local "语境纠错" for talk-track: map known ASR mishearings
+// (ASR_ALIASES) back to the canonical product term. No LLM, no network, no side
+// effects. Longer aliases replace first to avoid partial overlap.
+export function correctTalkTranscripts(raw=[]){
+  const clean=(raw||[]).map(t=>String(t??'').replace(/<unk>/g,'').replace(/[\s，,。！？!?、；：;]+/g,' ').trim()).filter(Boolean);
+  const pairs=[];
+  for(const [canonical,aliases] of Object.entries(ASR_ALIASES))for(const a of aliases||[])if(a&&a!==canonical)pairs.push([a,canonical]);
+  pairs.sort((a,b)=>b[0].length-a[0].length);
+  let correctedCount=0;
+  const texts=clean.map(t=>{let s=t;for(const [a,c] of pairs)if(s.includes(a)){s=s.split(a).join(c);correctedCount++;}return s;});
+  return {texts,correctedCount};
+}
 // Read-only first slice of the "讲解话术生成" feature. It only assembles a
 // structured brief from already-collected data; it never mutates runtime state,
 // never switches/cards/lottery, and never fabricates metrics. The actual
@@ -420,8 +432,8 @@ export function canCommitPartial(cmd,products=[]){
 export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null,history=null}={}){
   const name=product?.name||'';
   const alias=product?.mainAlias||name||'';
-  const cleaned=[...(transcripts||[])].map(t=>String(t??'').replace(/<unk>/g,'').replace(/[\s，,。！？!?、；：;]+/g,' ').trim()).filter(Boolean);
-  const seen=new Set();const deduped=cleaned.filter(t=>seen.has(t)?false:(seen.add(t),true));
+  const corr=correctTalkTranscripts(transcripts);
+  const seen=new Set();const deduped=corr.texts.filter(t=>seen.has(t)?false:(seen.add(t),true));
   const points=[];
   for(const m of ALIAS_MODIFIERS)if(name.includes(m)&&!points.includes(m))points.push(m);
   for(const c of ALIAS_CATEGORIES)if(name.includes(c)&&!points.includes(c))points.push(c);
@@ -435,7 +447,8 @@ export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null,hi
     product:product?{id:product.id,seq:product.seq,name,mainAlias:alias}:null,
     rawTranscripts:transcripts||[],
     cleanedTranscripts:deduped,
-    correctionStatus:deduped.length?'local-normalized':'empty',
+    correctionStatus:!deduped.length?'empty':corr.correctedCount?'local-dictionary':'local-normalized',
+    correctedCount:corr.correctedCount,
     sellingPoints:points,
     metrics:metrics||null,
     history:history||null,

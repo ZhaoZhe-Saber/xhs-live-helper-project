@@ -26,7 +26,8 @@
 - `core.buildTalkTrackBrief()`：纯函数，可单测；只聚合不修改任何状态。
 - `background` `talk-track` action：只读返回 `{brief, collectedAt}`。
 - `history` 摘要（v1.2.2）：按当前商品从 `state.analytics` 只读汇总 `explainCount/switchCount/cardCount/explainDurationMs`，写入 brief 与 prompt；不修改 analytics、不虚构。
-- 已加单测：验证清洗/去重/卖点/不虚构 metrics/history 透传。
+- 本地词典纠错（v1.2.4）：`correctTalkTranscripts()` 用 `ASR_ALIASES` 把已知 ASR 误听（拉斯金环/叠结礼物…）还原为规范商品词；`correctionStatus` 变为 `local-dictionary` 或 `local-normalized`；纯本地、无网络、无副作用。真正语义级纠错仍留给 Phase 3 的 LLM/agent。
+- 已加单测：验证清洗/去重/卖点/不虚构 metrics/history 透传/本地词典纠错。
 
 ## 四、后续 Phase
 
