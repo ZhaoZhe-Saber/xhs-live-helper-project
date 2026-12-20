@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,canCommitPartial,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,triggerRank,commandHint,canCommitPartial,buildTalkTrackBrief,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
@@ -379,7 +379,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=res.clickedAt+20000;
       await log(`已点击讲解${task.product.seq}号，开始循环弹卡。`);
       startCardLoop();
-      recordAnalytics({type:'switch',id:task.product.id,seq:task.product.seq,name:task.product.name,clickedAt:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt});
+      recordAnalytics({type:'switch',id:task.product.id,seq:task.product.seq,name:task.product.name,clickedAt:res.clickedAt,afterRecognitionMs:res.clickedAt-task.product.recognizedAt,rank:task.product?.rank,fast:task.product?.fast});
       recordAnalytics({type:'explain-start',id:task.product.id,seq:task.product.seq,name:task.product.name,manual:false});
       void probePlatform(true);
       void saveRuntime();
@@ -520,6 +520,7 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
   const permitKey=r.liveWrites?.productKey;
   if(!r.enabled||!r.listening)return;
   const hasTrigger=hasTriggerPhrase(text),short=[...normalize(text)].length<=10;
+  const rank=triggerRank(text);
   if(hasTrigger)triggerUntil=Date.now()+5000;
   // Strict wake phrase only. Carry-over and remembered partial targets caused
   // switches without "换到" (e.g. "六号链接"/"光显住"); never re-enable them.
@@ -542,19 +543,25 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
   if(!partial&&cmd.type==='switch'){triggerUntil=0;pendingTarget=null;}
   r.lastCommand={text:cmd.text||text,at:Date.now(),type:cmd.type,score:cmd.score||null,mode:cmd.mode||null,hint:cmd.type==='none'?commandHint(cmd):`匹配${cmd.product.seq}号（${cmd.mode||'精确'}）`};
   const diagAt=Date.now();
-  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:diagAt,raw:text,normalized:normalize(text),trigger:hasTrigger||carry,triggerWord:triggerText||'',carry,strictTrigger:true,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||'',latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null,rms:r.audioStats?.rms??null,dropped:r.audioStats?.dropped??null,outstanding:r.audioStats?.outstanding??null}].slice(-20);
-  if(hasTrigger||carry||cmd.type==='switch')r.voiceAttempts=[...(r.voiceAttempts||[]),{at:diagAt,partial:!!partial,raw:text,type:cmd.type,seq:cmd.product?.seq??null,reason:cmd.reason||'',score:cmd.score??null}].slice(-40);
-  // ASR partial hypotheses are unstable (they frequently insert a leading "1").
-  // Only a complete exact/ASR-alias name (e.g. "看到花电") may commit early;
-  // numbers/fuzzy matches always wait for final. This recovers commands where
-  // the partial is right but SenseVoice final loses the trigger/name.
+  r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:diagAt,raw:text,normalized:normalize(text),trigger:hasTrigger||carry,triggerWord:triggerText||'',carry,rank,strictTrigger:true,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||'',latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null,rms:r.audioStats?.rms??null,dropped:r.audioStats?.dropped??null,outstanding:r.audioStats?.outstanding??null}].slice(-20);
+  if(hasTrigger||carry||cmd.type==='switch')r.voiceAttempts=[...(r.voiceAttempts||[]),{at:diagAt,partial:!!partial,raw:text,type:cmd.type,seq:cmd.product?.seq??null,reason:cmd.reason||'',score:cmd.score??null,rank}].slice(-40);
+  // Arbitration model (voice priority):
+  //   strong (换到/换道/… real wake phrase)  >  soft (看到/看道… ASR mishearing)
+  //   >  none (never executes).
+  // - A partial may commit early ONLY via canCommitPartial() (complete exact or
+  //   ASR-alias name, no number command, bounded length). This recovers cases
+  //   where the partial is right but the SenseVoice final loses the trigger.
+  // - Later strong result overrides an earlier soft partial: same product is
+  //   deduped (no double click); a different product re-queues and switchTo()
+  //   bumps the generation, cancelling any still-in-flight soft switch.
+  // - 换到 is therefore the authoritative entry and outranks early commit.
   let fastPartial=false;
   if(partial){
     if(!canCommitPartial(cmd,r.products||[]))return;
     fastPartial=true;
   }
   if(cmd.type==='switch'){
-    r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,fast:fastPartial,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
+    r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,fast:fastPartial,rank,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
   }else if(cmd.type==='none'&&(hasTrigger||carry)){
     r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:cmd.reason||'',hint:commandHint(cmd),candidates:(cmd.candidates||[]).slice(0,3).map(c=>({seq:c.product?.seq??null,name:c.product?.mainAlias||c.product?.name||'',score:c.score??null,label:c.label||''}))}].slice(-20);
   }else if(cmd.type==='none'&&!partial&&!hasTrigger&&!carry&&r.products?.length){
@@ -583,7 +590,7 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
   const numbered=/[0-9零〇一二两三四五六七八九十百千]+号/.test(cmd.text);
   if(r.current)recordExplainEnd(r.current);
   r.current=null;
-  q.switchTo({...cmd.product,permitKey,recognizedAt,trialKey:numbered?trial?.key:undefined});if(['card','switch'].includes(q.activeKind))await message(state.runtime.controlTab,{type:'stop'});void processQueue();
+  q.switchTo({...cmd.product,permitKey,recognizedAt,rank,fast:fastPartial,trialKey:numbered?trial?.key:undefined});if(['card','switch'].includes(q.activeKind))await message(state.runtime.controlTab,{type:'stop'});void processQueue();
 }
 async function setCardPaused(paused){
   const r=state.runtime;
@@ -885,6 +892,16 @@ async function dispatchAction(m){await init();switch(m.type){
       state.runtime.model={state:'准备失败',message:detail};
       throw Error(`模型准备未启动：${detail}`);
     }
+  }
+  case 'talk-track':{
+    const r=state.runtime;
+    const product=r.current||(r.products||[]).find(p=>p.seq===(r.lastProductClick?.seq))||(r.products||[])[0]||null;
+    const transcripts=(r.voiceFinals||[]).slice(-50).map(x=>x?.text||'').filter(Boolean);
+    let metrics=null;
+    const sku=(state.analytics||[]).filter(e=>e.type==='platform-sku'&&product&&(e.id===product.id||e.seq===product.seq));
+    const latest=sku.at(-1);
+    if(latest)metrics=latest.metrics||latest;
+    return {brief:buildTalkTrackBrief({product,transcripts,metrics}),collectedAt:Date.now()};
   }
   case 'diagnostic':{
     const r=state.runtime;

@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,canCommitPartial,suggestAliases,suggestAliasInfo,aliasConflicts,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from '../extension/core.js';
+import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,canCommitPartial,triggerRank,buildTalkTrackBrief,suggestAliases,suggestAliasInfo,aliasConflicts,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from '../extension/core.js';
 const products=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',aliases:['银链','复古银链']},{seq:35,id:'ear35',name:'复古耳环',aliases:['耳环']}];
 for(const[s,v]of Object.entries({'十九':19,'三十五':35,'一百零二':102,'二〇二':202,'两百':200,'19':19,'十':10,'九百九十九':999}))test('数字 '+s,()=>assert.equal(chineseNumber(s),v));
 for(const text of ['换到19号','换到十九号','换到银链','换到复古银链'])test('有效口令 '+text,()=>assert.equal(parseCommand(text,products).product?.id,'silver19'));
@@ -233,3 +233,7 @@ test('ASR把换到听成看到时只在完整短命令下软触发',()=>{const p
 test('看到后接非完整商品不得软触发',()=>{const p=[{seq:44,id:'a',name:'南瓜半圈',mainAlias:'南瓜半圈',aliases:[]}];assert.notEqual(parseCommand('他你的脖子是那种一直一直有质感的这可以是选这个你看到那个氛',p,{strictTrigger:true}).type,'switch');});
 
 test('partial高置信早提交仅限完整精确/ASR别名',()=>{const p=[{seq:18,id:'a',name:'RORF·花甸藏珠复古耳钉',mainAlias:'花甸藏珠',aliases:[]},{seq:130,id:'b',name:'RORF·拉丝金环',mainAlias:'拉丝金环',aliases:[]}];const ok=parseCommand('看到花电',p,{strictTrigger:true});assert.equal(ok.product?.seq,18);assert.equal(canCommitPartial(ok,p),true);assert.equal(canCommitPartial(parseCommand('换到四号',p,{strictTrigger:true}),p),false);assert.equal(canCommitPartial(parseCommand('换到拉丝金环',p,{strictTrigger:true}),p),true);assert.equal(canCommitPartial(parseCommand('换到花甸藏珠串',p,{strictTrigger:true}),p),false);});
+
+test('触发优先级 strong换到 > soft看到 > none',()=>{assert.equal(triggerRank('换到十九号'),'strong');assert.equal(triggerRank('换道蕾丝金环'),'strong');assert.equal(triggerRank('看到花电'),'soft');assert.equal(triggerRank('看到十九号链接'),'soft');assert.equal(triggerRank('这个很好看'),'none');assert.equal(triggerRank('十九号链接'),'none');});
+
+test('话术简报只读聚合且不虚构metrics',()=>{const p={id:'p114',seq:114,name:'RORF·蝶结礼物复古蝴蝶结镂空耳钉精致百搭',mainAlias:'蝶结礼物'};const b=buildTalkTrackBrief({product:p,transcripts:['换到<unk>蝶结礼物','这个<unk>好看','换到蝶结礼物'],metrics:null});assert.equal(b.product.seq,114);assert.equal(b.cleanedTranscripts.length,2);assert.equal(b.metrics,null);assert.ok(b.sellingPoints.includes('耳钉'));assert.ok(b.prompt.includes('蝶结礼物'));assert.equal(buildTalkTrackBrief({}).correctionStatus,'empty');});

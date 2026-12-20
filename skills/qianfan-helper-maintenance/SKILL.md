@@ -44,6 +44,7 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 | Skill 规范/渐进披露/公开最佳实践调研 | `references/SKILL-BEST-PRACTICES.md` |
 | 发布前自检、独立 Reviewer、回归影响面 | `references/REVIEW-GATE.md` |
 | 定期巡检 streamId/TTL/授权/自动恢复/抽奖台账 | `references/PERIODIC-HEALTHCHECK.md` |
+| 复盘/决策依据、每次「第三自问」沉淀、踩坑启发 | `references/LESSONS-LOG.md` 和 `references/RETROSPECTIVE.md` |
 | 以后做抖音直播中台助手、搭建工具 Skill | `references/FUTURE-DOUYIN-ASSISTANT.md` |
 | 需要项目结构、函数入口、全局状态 | `references/PROJECT-MAP.md` |
 
@@ -52,6 +53,7 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 - **严格触发词**：没有“换到/换道/换倒/欢到/还到…”等触发词不得执行裸商品名；**不支持句尾触发**（用户明确拒绝过）；**禁止 carry 续接/pendingTarget 拼接**（用户反馈没说“换到”却切到别的商品，日志中“六号链接/光显住”直接命中就是它）。
 - **partial 默认不执行；只有受控早提交例外**：v1.1.34 起 `canCommitPartial(cmd,products)` 才允许 partial 执行，条件必须同时满足：switch + mode `exact`/`asr-alias` + score≥.97 + 不含数字号 + 文本长度≤mainAlias长度+2且≤7。数字命令、拼音/近音/模糊结果一律等 final；不能把所有 partial 放开（会误切）。早提交会记 `voiceHits.fast=true`，Deduper 防重复。
 - **严格触发词 + 软触发红线**：“看到/看道…”只有后接**完整数字+号/号链接**，或**score≥0.97 的完整商品名（≤6字）**才可当“换到”；普通“看到那个氛”等绝不能触发（v1.1.28 曾因宽松软触发把长句误切44号，已收紧）。
+- **触发优先级 `strong(换到) > soft(看到) > none`**：换到是权威入口，优先级高于 partial 提前提交；soft 只是 ASR 误听回退。后来的 strong final 可覆盖先到的 soft partial（同目标去重不双击，异目标 `switchTo` 递增 generation 取消在飞 soft）。`triggerRank()` 负责判定，诊断 `voiceHits/voiceAttempts/voiceDiagnostics` 都带 `rank`。
 - **手动改讲解是语音失败的金矿**：`adoptManualExplain` 记录 `manualOverrides`（从哪个 seq 改到哪个 seq、前30秒未命中/尝试/终稿）；诊断输出 `手动修正`。发现手动改商品必须优先查前一次语音失败并写入事故账本，不把手动改当成正常路径。
 - **切换成功后要滚动到新商品**：不能在点击前滚动/强校验（会假报不在原位置）；应在确认“讲解中”已成功后 `scrollIntoView`，让页面跟着选中商品。
 - **语音切换不确定不能 shutdown**：v1.1.26 修 `switch uncertain` 落入 else shutdown；只记录并监听继续。
@@ -104,7 +106,11 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.1.34）
+## 7. 当前交接状态（截至 v1.2.0）
+
+- **v1.2.0：讲解话术生成（Talk-Track）Phase 1 落地（只读）**：新增 `core.buildTalkTrackBrief()`（纯函数）与 `background` `talk-track` action，聚合当前商品 + 近50条终稿 + 最新 `platform-sku` metrics，产出话术简报与 prompt；不写 runtime、不触发点击、不虚构 metrics。真实纠错/分析/生成属 Phase 2-4，见 `docs/TALK-TRACK-FEATURE.md`，需先确认联网/隐私。
+- **v1.1.35：语音触发优先级仲裁 `strong(换到) > soft(看到) > none`**：新增 `triggerRank()`，`voiceHits/voiceAttempts/voiceDiagnostics` 与 switch analytics 都带 `rank`；partial 提前提交仍受 `canCommitPartial` 限制，但后来的 strong final 可覆盖先到的 soft partial（同目标 Deduper 去重、异目标 `switchTo` 递增 generation 取消在飞 soft）。换到是权威入口，优先级高于提前提交。
+- **v1.1.35 复盘沉淀**：新增 `references/LESSONS-LOG.md`（第三自问沉淀库）与 `references/RETROSPECTIVE.md`（遵义会议式全量复盘）；SKILL 自迭代新增“每次第三自问新教训必写教训库”。
 
 - **v1.1.34：受控 partial 快提交，专治“partial 已经正确如 `P:switch(18):看到花电`，final 却丢掉触发词/说成别的”**：仅允许 `canCommitPartial(cmd,products)` = switch + mode `exact`/`asr-alias` + score≥.97 + 非数字号命令 + 文本长度≤mainAlias长度+2 且≤7；数字、pinyin/near/fuzzy 一律仍等 final。执行会记 `voiceHits.fast=true`；后续同目标 final 由 Deduper 3.5s 拦截。不要放宽到全部 partial（会重演 81/24 等中间猜测误切）。
 
@@ -157,6 +163,10 @@ Vx.y.z 已交付：<一句话根因/结论>。
 - `references/WORKFLOW-AND-EVOLUTION.md` — 用户报错→诊断→修复→自迭代流程、截图/录屏取证、日志对接
 - `references/SKILL-BEST-PRACTICES.md` — Codex/Claude/Anthropic 公开 Skill 最佳实践与渐进披露依据
 - `references/REVIEW-GATE.md` — 发布前根因证据、回归影响面、独立 Reviewer（可调 subagent）问题清单、回滚规则
+- `references/PERIODIC-HEALTHCHECK.md` — 时效/授权/资源巡检清单
+- `references/LESSONS-LOG.md` — 每次「第三自问」沉淀的教训与最大误解（先查这里再动手）
+- `references/RETROSPECTIVE.md` — v1.0.0→v1.1.34+ 全量复盘、决策、遗留硬骨头
+- `../docs/TALK-TRACK-FEATURE.md` — 主播讲解话术生成（Talk-Track）功能设计与落地计划（Phase1 只读已实现）
 - `references/FUTURE-DOUYIN-ASSISTANT.md` — 抖音直播中台/搭建工具 Skill 的复用骨架与调研项
 
 ## 10. Skill 自迭代（每次实际修复后必做）
@@ -166,5 +176,6 @@ Vx.y.z 已交付：<一句话根因/结论>。
 1. 把新的「症状→根因→修复→回归测试」追加到 `references/INCIDENT-LEDGER.md`；不删除旧教训，被用户否决的（如句尾触发、carry 续接）明确标“禁止”。
 2. 更新主 `SKILL.md` 的“当前交接状态”、相关红线或分流；主文件保持短，细节放 references。
 3. 新诊断字段要同步写进 `VOICE-ASR-PLAYBOOK.md` / `WORKFLOW-AND-EVOLUTION.md`，让“用户发诊断→agent定位”的链路更短。
-4. 提交并推送 GitHub；检查 `.agents/` 与 `.claude/` 入口相对路径仍有效。
-5. 不能只把这次问题修掉不写账本——那等于没让 Skill 变强。用户之后每次发日志/截图/视频，按 `WORKFLOW-AND-EVOLUTION.md` 第一轮顺序读取，别让用户重复解释上下文。
+4. **每次输出三项自问后，若第 3 点（最大误解/没意识到）是新教训，必须追加到 `references/LESSONS-LOG.md`**；同症状先查账本和教训库，别重复踩坑。
+5. 提交并推送 GitHub；检查 `.agents/` 与 `.claude/` 入口相对路径仍有效。
+6. 不能只把这次问题修掉不写账本——那等于没让 Skill 变强。用户之后每次发日志/截图/视频，按 `WORKFLOW-AND-EVOLUTION.md` 第一轮顺序读取，别让用户重复解释上下文。

@@ -145,6 +145,16 @@ export function triggerTarget(raw){
   if(at<0){const m=[...s.matchAll(/换到|换道|换倒|欢到|环岛|还到|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到/g)].at(-1);if(m)at=m.index;}
   return at<0?'':s.slice(at+2).replace(/^[\s，,。！？!?、]+/,'');
 }
+// Trigger strength. 换到 (real wake phrase) is the authoritative entry and has
+// the highest priority. 看到/看道… is only an ASR mishearing fallback, so it is
+// 'soft' and must always yield to a later strong result. Anything else is 'none'
+// and never executes.
+export function triggerRank(raw){
+  const s=normalize(raw);
+  if(hasTriggerPhrase(s))return 'strong';
+  if(/看到|看道|看倒|砍到|堪到|康到/.test(s))return 'soft';
+  return 'none';
+}
 export function parseCommand(raw,products,{preview=false,partial=false,strictTrigger=false}={}){
   const text=String(raw??''),s=normalize(text);
   if(!s)return {type:'none',reason:'no-action',text:s};
@@ -402,6 +412,33 @@ export function canCommitPartial(cmd,products=[]){
   const text=normalize(cmd.text||''),alias=normalize(source.mainAlias||source.name||'');
   if(!alias||[...text].length>[...alias].length+2)return false;
   return [...text].length<=7;
+}
+// Read-only first slice of the "讲解话术生成" feature. It only assembles a
+// structured brief from already-collected data; it never mutates runtime state,
+// never switches/cards/lottery, and never fabricates metrics. The actual
+// copywriting is done downstream by an agent/skill/service using `prompt`.
+export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null}={}){
+  const name=product?.name||'';
+  const alias=product?.mainAlias||name||'';
+  const cleaned=[...(transcripts||[])].map(t=>String(t??'').replace(/<unk>/g,'').replace(/[\s，,。！？!?、；：;]+/g,' ').trim()).filter(Boolean);
+  const seen=new Set();const deduped=cleaned.filter(t=>seen.has(t)?false:(seen.add(t),true));
+  const points=[];
+  for(const m of ALIAS_MODIFIERS)if(name.includes(m)&&!points.includes(m))points.push(m);
+  for(const c of ALIAS_CATEGORIES)if(name.includes(c)&&!points.includes(c))points.push(c);
+  let prompt='';
+  if(deduped.length&&alias){
+    const lines=deduped.slice(-12).map((t,i)=>`${i+1}. ${t}`).join('\n');
+    prompt=`你是懂珠宝直播的文案助手。基于以下一手信息，为主播生成3条口语化、不重复、可直接照读的讲解话术：\n商品：${alias}\n卖点：${points.join('、')||'从商品名与语境提炼'}\n主播近期原话（含ASR错字，已尽量清洗）：\n${lines}\n要求：口语化、贴合珠宝直播、避免重复形容词、每条15-40字。`;
+  }
+  return {
+    product:product?{id:product.id,seq:product.seq,name,mainAlias:alias}:null,
+    rawTranscripts:transcripts||[],
+    cleanedTranscripts:deduped,
+    correctionStatus:deduped.length?'local-normalized':'empty',
+    sellingPoints:points,
+    metrics:metrics||null,
+    prompt
+  };
 }
 export function matchProductText(raw,products,{partial=false,allowStatement=false}={}){
   const text=normalize(raw),hits=[];
