@@ -50,6 +50,9 @@
 | 2026-12-20：128号弹卡/切换报“页面状态中断”瞬时误报 | valid() 瞬时读 page state 为假；直接判 uncertain | v1.1.31 switch/card 点击后用 `settledValid(500ms)` 连续检查，仍失效才 uncertain；不重试点击，不把瞬时波动当全局停止 |
 | 2026-12-20：手动修正把先前成功切到1号关联到无→114号 | 手动修正拿最近30s所有 attempts 包括成功 switch | v1.1.31 只取 type==='none' 的失败尝试；手动改商品=语音失败证据，但不得拿其它成功的 switch 乱关联 |
 | 2026-12-20：reviewer发现恢复上限分支未释放音轨；自动重试未校验 current；抽奖日志降级过宽 | 达到4次只改 runtime.listening=false，offscreen 可能仍 active；重试 await 后用户停止/新开可能被旧调用竞争；所有 skipped 都降 info | v1.1.32 修复：上限分支先 stopAudio/清 wantListening；每个 await 后 current() 校验；只有同 ruleId+120s success+“中控未读到确定发起”才改写并 info；其它 skipped warn。真实音频通道需后续真机/浏览器测试补覆盖。 |
+| **2026-12-20：抽奖 success 后约300ms 又报“中控未读到确定发起”**（v1.1.32 仍复现，台账只有 success） | **`processQueue` 的 lottery 分支没有 return，完结后落到下方商品 execute**，300ms后再次执行 lottery；页面已关闭抽奖窗口→返回 skipped reason→line 363 记 warn；同时产生重复 analytics | **v1.1.33** 保存 lotteryResult 并在 lottery 分支 `return lotteryResult;`；禁止 fall-through。这是真根因，之前只改文案没治本；修后必须检查抽奖 analytics 只有一条。 |
+| 2026-12-20：手动切到130/拉丝金环后“日志没有任何提示或变化” | 只在有近期 misses/attempts 时才写手动日志；无关联时只有 adopt 的“检测到讲解”，看不出手动修正 | v1.1.33 手动切换始终写 `检测到手动切到X号（从Y号）；本次自动语音未命中N条，已记入手动修正。`；诊断 `手动修正` 仍列出。 |
+| 2026-12-20：讲解已切换成功，但屏幕仍然慢/加载后才定位 | 成功后滚动只在确认 explaining 后发生，确认循环有时500ms+ | v1.1.33 点击讲解后立刻 `scrollIntoView`（不等确认），确认后再滚一次；仍保留点击前不滚动以免假位置。 |
 | 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
 | 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
 | 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |

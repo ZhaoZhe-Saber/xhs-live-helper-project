@@ -314,6 +314,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     await shutdown('页面授权失败，已停止。');return{ok:false};
   }
   if(cancelled())return{ok:false};
+  let lotteryResult=null;
   if(task.kind==='lottery'){
     r.pageLock='lottery';
     try{
@@ -322,7 +323,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       const beforeTabs=new Set((await chrome.tabs.query({})).map(t=>t.id));
       let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
       if(liveLottery&&res&&!res.ok&&!res.uncertain&&!res.dry){const direct=await lotteryNewTab(beforeTabs,entry);if(direct)res=direct;}
-      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';
+      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';lotteryResult=res;
       // A skipped duplicate/lookup after a nearby successful lottery must not be
       // shown as an error; it misleads the operator into thinking the draw failed.
       let duplicateAfterSuccess=false;
@@ -334,6 +335,10 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       recordAnalytics({type:'lottery',status:entry.status,scheduledAt:entry.at,clickedAt:res?.clickedAt,message:entry.message});
       if(!res||res.uncertain){await log('抽奖结果不明：只停止本次抽奖，语音和弹卡继续；请人工检查，程序不重试。','warn');return res;}
     }finally{r.pageLock=null;}
+    // CRITICAL: NEVER fall through to product execute after a lottery task.
+    // The old missing return executed the lottery a second time ~300ms after
+    // success and logged "中控未读到确定发起" even though the draw succeeded.
+    return lotteryResult;
   }
   if(task.kind==='card'&&!liveProduct){q.current=null;r.current=null;stopCardLoop();return {ok:true,waiting:true};}
   if(cancelled())return{ok:false};const res=await message(r.controlTab,{type:'execute',kind:task.kind,product:task.product,token,boot:s.controlBoot,allowWrite:allowProduct&&audioVersion===audioGeneration&&(liveProduct?r.liveWrites?.productKey===permit.productKey:Date.now()<trial.until),deadline:liveProduct?undefined:trial?.until});
@@ -424,8 +429,7 @@ async function adoptManualExplain(){
   const recentFinals=(r.voiceFinals||[]).slice(-10);
   r.manualOverrides=[...(r.manualOverrides||[]),{at:nowMs,from:prevSeq,to:p.seq,misses:recentMisses,attempts:recentAttempts,finals:recentFinals}].slice(-20);
   if(prevSeq!==p.seq)recordAnalytics({type:'manual-override',from:prevSeq,to:p.seq,seq:p.seq,id:p.id,name:p.name});
-  if(prevSeq!==p.seq&&recentMisses.length)await log(`检测到手动切到${p.seq}号；关联最近语音未命中${recentMisses.length}条，已记入手动修正。`,'warn');
-  if(prevSeq!==p.seq&&!recentMisses.length&&recentAttempts.length)await log(`检测到手动切到${p.seq}号；关联最近语音尝试${recentAttempts.length}条，已记入手动修正。`,'info');
+  if(prevSeq!==p.seq)await log(`检测到手动切到${p.seq}号${prevSeq!=null?`（从${prevSeq}号）`:''}；本次自动语音未命中${recentMisses.length}条，已记入手动修正。`,recentMisses.length?'warn':'info');
   if(r.current)recordExplainEnd(r.current);
   r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
   q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;

@@ -463,6 +463,9 @@
         if(!latestExplain||!/^(讲解|开始讲解)$/.test(label(latestExplain)))return {ok:false,skipped:true,message:'商品讲解状态已变化，本次未点击。'};
         const clickedAt=Date.now();
         latestExplain.click();
+        // Start following the new product immediately after the click; do not
+        // wait for the whole state-confirmation loop before moving the screen.
+        try{freshRow.scrollIntoView({block:'center',behavior:'instant'});}catch{}
         for(let i=0;i<20;i++){
           if(i)await sleep(100);
           if(!await settledValid())return {ok:false,uncertain:true,message:'点击后页面状态中断。请在中控检查结果。'};

@@ -43,6 +43,7 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 | 用户只发日志/截图/录屏、如何更快定位、如何自迭代 Skill | `references/WORKFLOW-AND-EVOLUTION.md` |
 | Skill 规范/渐进披露/公开最佳实践调研 | `references/SKILL-BEST-PRACTICES.md` |
 | 发布前自检、独立 Reviewer、回归影响面 | `references/REVIEW-GATE.md` |
+| 定期巡检 streamId/TTL/授权/自动恢复/抽奖台账 | `references/PERIODIC-HEALTHCHECK.md` |
 | 以后做抖音直播中台助手、搭建工具 Skill | `references/FUTURE-DOUYIN-ASSISTANT.md` |
 | 需要项目结构、函数入口、全局状态 | `references/PROJECT-MAP.md` |
 
@@ -103,10 +104,11 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.1.32）
+## 7. 当前交接状态（截至 v1.1.33）
 
-- **v1.1.32（独立reviewer review后修）：**自动恢复达到上限时先 `stopAudio()` 释放 offscreen/清 wantListening，避免 UI 显示已停止但 offscreen 仍在、再点开始报“正在监听”；新 streamId 重试的每个 await 后都校验 current()，防止用户已停止/手动重开时旧调用再发 start 或误杀新会话；抽奖只对同 ruleId 且120s内已有 success 的“中控未读到确定发起”改文案并降 info，其它 skipped 仍 warn，不能掩盖真失败。
-- Reviewer 指出风险：现有 114 单测/浏览器测试没有覆盖 audioStart/恢复计数/new-id重试/settledValid/抽奖改写/manual过滤；真实 Chrome 后台无用户手势能否 `getMediaStreamId` 仍待真机验证。下次改这些路径必须补测试，不能只跑绿。
+- **v1.1.33：抽奖假报错真根因修复！** `processQueue` 的 lottery 分支缺少 return，成功后继续落到商品 `execute`，约300ms后又发一次 lottery、得到 skipped“中控未读到确定发起”并记 warn。现在 lottery 分支保存 `lotteryResult` 并明确 `return lotteryResult;`，不再二次执行/不再污染 analytics。这个问题解释 v1.1.28/30/32 全部“success 后仍有警告”，之前只改文案没治本。
+- v1.1.33 另：手动切商品**始终**写操作日志“检测到手动切到X号（从Y号）…已记入手动修正”（即使没有近期失败），诊断 `手动修正` 仍保留；点击讲解后**立即**滚动目标行，确认后再滚一次，缩短屏幕跟随滞后。
+- Reviewer 仍要求的真实验证：手动首点/AbortError自动重试/无手势 streamId、5h、真实噪声 ASR、平台快照仍未真机完成；下次改动必须补自动化覆盖 `audioStart`/重试/抽奖 return。
 
 - **v1.1.31：**首次开始监听遇 AbortError 时后台用新 streamId 自动重试一次（不要求用户点第二次）；`pendingCapture` TTL 120s→30s；switch/card 点击后 `valid()` 允许500ms稳定重试，减少瞬时状态误报“中断”；手动修正只关联 `type==='none'` 的失败尝试（不再拿别的成功 switch 误关联）。
 
