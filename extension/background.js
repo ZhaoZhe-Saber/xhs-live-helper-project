@@ -325,11 +325,12 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';
       // A skipped duplicate/lookup after a nearby successful lottery must not be
       // shown as an error; it misleads the operator into thinking the draw failed.
-      if(entry.status==='skipped'&&/中控未读到|窗口状态变化|已关闭/.test(entry.message)){
-        const recentSuccess=Object.values(state.ledger).some(x=>x!==entry&&x.status==='success'&&Math.abs((x.endedAt||x.at||0)-(entry.at||0))<120000);
-        if(recentSuccess)entry.message='同一时段已有抽奖成功记录，本次重复检查已跳过。';
+      let duplicateAfterSuccess=false;
+      if(entry.status==='skipped'&&/中控未读到「确定发起」/.test(entry.message)){
+        const recentSuccess=Object.values(state.ledger).some(x=>x!==entry&&x.status==='success'&&x.ruleId===entry.ruleId&&Math.abs((x.endedAt||x.at||0)-(entry.at||0))<120000);
+        if(recentSuccess){duplicateAfterSuccess=true;entry.message='同一时段已有抽奖成功记录，本次重复检查已跳过。';}
       }
-      await log(entry.message,entry.status==='skipped'?'info':entry.status==='success'?'info':'warn');
+      await log(entry.message,entry.status==='success'||duplicateAfterSuccess?'info':'warn');
       recordAnalytics({type:'lottery',status:entry.status,scheduledAt:entry.at,clickedAt:res?.clickedAt,message:entry.message});
       if(!res||res.uncertain){await log('抽奖结果不明：只停止本次抽奖，语音和弹卡继续；请人工检查，程序不重试。','warn');return res;}
     }finally{r.pageLock=null;}
@@ -472,9 +473,15 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
   if(state.runtime.listening&&lastAudioTickAt&&Date.now()-lastAudioTickAt>12000){
     lastAudioTickAt=Date.now();
     if(audioRecoveryAttempts>=4){
+      wantListening=false;
+      audioRecoveryAttempts=0;
+      if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}
+      // Release any still-alive offscreen capture before showing "stopped".
+      // Otherwise a later manual start hits "正在监听" and needs a second click.
+      await stopAudio();
       state.runtime.listening=false;
       state.runtime.audioPhase='自动恢复多次失败，请重新点「开始监听」。';
-      await log('自动恢复已连续失败，停止重试；请重新点「开始监听」。','warn');
+      await log('自动恢复已连续失败，已释放音频通道；请重新点「开始监听」。','warn');
       void saveRuntime();
     }else{
       await log('音频心跳超过12秒未收到，正在尝试自动恢复监听。','warn');
@@ -644,13 +651,16 @@ async function audioStart(consent,providedStreamId,source='tab',force=false){
       // inside the same start action with a brand-new stream id, instead of
       // making the user click "开始监听" a second time.
       try{
+        if(!current())return;
         await chrome.runtime.sendMessage({to:'offscreen',type:'stop'}).catch(()=>{});
+        if(!current())return;
         let retryId=null;
         for(let i=0;i<6&&!retryId;i++){
+          if(!current())return;
           try{retryId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});}catch{}
           if(!retryId)await new Promise(resolve=>setTimeout(resolve,180));
         }
-        if(retryId){
+        if(retryId&&current()){
           lastAudio={streamId:retryId,source};
           result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId:retryId,source});
         }

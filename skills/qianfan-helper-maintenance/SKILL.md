@@ -103,7 +103,10 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.1.31）
+## 7. 当前交接状态（截至 v1.1.32）
+
+- **v1.1.32（独立reviewer review后修）：**自动恢复达到上限时先 `stopAudio()` 释放 offscreen/清 wantListening，避免 UI 显示已停止但 offscreen 仍在、再点开始报“正在监听”；新 streamId 重试的每个 await 后都校验 current()，防止用户已停止/手动重开时旧调用再发 start 或误杀新会话；抽奖只对同 ruleId 且120s内已有 success 的“中控未读到确定发起”改文案并降 info，其它 skipped 仍 warn，不能掩盖真失败。
+- Reviewer 指出风险：现有 114 单测/浏览器测试没有覆盖 audioStart/恢复计数/new-id重试/settledValid/抽奖改写/manual过滤；真实 Chrome 后台无用户手势能否 `getMediaStreamId` 仍待真机验证。下次改这些路径必须补测试，不能只跑绿。
 
 - **v1.1.31：**首次开始监听遇 AbortError 时后台用新 streamId 自动重试一次（不要求用户点第二次）；`pendingCapture` TTL 120s→30s；switch/card 点击后 `valid()` 允许500ms稳定重试，减少瞬时状态误报“中断”；手动修正只关联 `type==='none'` 的失败尝试（不再拿别的成功 switch 误关联）。
 
