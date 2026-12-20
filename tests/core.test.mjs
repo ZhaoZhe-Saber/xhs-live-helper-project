@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,suggestAliases,suggestAliasInfo,aliasConflicts,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from '../extension/core.js';
+import {chineseNumber,parseCommand,productConflicts,Deduper,defaultRules,nextSlots,occurrences,Clock,TaskQueue,gate,recoverLedger,matchProductText,canCommitPartial,suggestAliases,suggestAliasInfo,aliasConflicts,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from '../extension/core.js';
 const products=[{seq:19,id:'silver19',name:'RORF轻奢复古银色锁骨链',aliases:['银链','复古银链']},{seq:35,id:'ear35',name:'复古耳环',aliases:['耳环']}];
 for(const[s,v]of Object.entries({'十九':19,'三十五':35,'一百零二':102,'二〇二':202,'两百':200,'19':19,'十':10,'九百九十九':999}))test('数字 '+s,()=>assert.equal(chineseNumber(s),v));
 for(const text of ['换到19号','换到十九号','换到银链','换到复古银链'])test('有效口令 '+text,()=>assert.equal(parseCommand(text,products).product?.id,'silver19'));
@@ -231,3 +231,5 @@ test('句尾换到不应触发，不保留反向触发能力',()=>{const p=[{seq
 test('ASR把换到听成看到时只在完整短命令下软触发',()=>{const p=[{seq:19,id:'a',name:'芒星圆盘',mainAlias:'芒星圆盘',aliases:[]}];assert.equal(parseCommand('看到十九号',p,{strictTrigger:true}).product?.seq,19);assert.notEqual(parseCommand('看到十九号吧这个好看吗我非常喜欢',p,{strictTrigger:true}).type,'switch');});
 
 test('看到后接非完整商品不得软触发',()=>{const p=[{seq:44,id:'a',name:'南瓜半圈',mainAlias:'南瓜半圈',aliases:[]}];assert.notEqual(parseCommand('他你的脖子是那种一直一直有质感的这可以是选这个你看到那个氛',p,{strictTrigger:true}).type,'switch');});
+
+test('partial高置信早提交仅限完整精确/ASR别名',()=>{const p=[{seq:18,id:'a',name:'RORF·花甸藏珠复古耳钉',mainAlias:'花甸藏珠',aliases:[]},{seq:130,id:'b',name:'RORF·拉丝金环',mainAlias:'拉丝金环',aliases:[]}];const ok=parseCommand('看到花电',p,{strictTrigger:true});assert.equal(ok.product?.seq,18);assert.equal(canCommitPartial(ok,p),true);assert.equal(canCommitPartial(parseCommand('换到四号',p,{strictTrigger:true}),p),false);assert.equal(canCommitPartial(parseCommand('换到拉丝金环',p,{strictTrigger:true}),p),true);assert.equal(canCommitPartial(parseCommand('换到花甸藏珠串',p,{strictTrigger:true}),p),false);});

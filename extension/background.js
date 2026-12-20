@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,canCommitPartial,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
@@ -545,10 +545,16 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
   r.voiceDiagnostics=[...(r.voiceDiagnostics||[]),{at:diagAt,raw:text,normalized:normalize(text),trigger:hasTrigger||carry,triggerWord:triggerText||'',carry,strictTrigger:true,type:cmd.type,partial,score:cmd.score||null,mode:cmd.mode||null,product:cmd.product?.seq||null,reason:cmd.reason||'',latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null,rms:r.audioStats?.rms??null,dropped:r.audioStats?.dropped??null,outstanding:r.audioStats?.outstanding??null}].slice(-20);
   if(hasTrigger||carry||cmd.type==='switch')r.voiceAttempts=[...(r.voiceAttempts||[]),{at:diagAt,partial:!!partial,raw:text,type:cmd.type,seq:cmd.product?.seq??null,reason:cmd.reason||'',score:cmd.score??null}].slice(-40);
   // ASR partial hypotheses are unstable (they frequently insert a leading "1").
-  // Never execute an action on partial text; only the final segment is trusted.
-  if(partial)return;
+  // Only a complete exact/ASR-alias name (e.g. "看到花电") may commit early;
+  // numbers/fuzzy matches always wait for final. This recovers commands where
+  // the partial is right but SenseVoice final loses the trigger/name.
+  let fastPartial=false;
+  if(partial){
+    if(!canCommitPartial(cmd,r.products||[]))return;
+    fastPartial=true;
+  }
   if(cmd.type==='switch'){
-    r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
+    r.voiceHits=[...(r.voiceHits||[]),{at:diagAt,raw:text,normalized:normalize(text),seq:cmd.product.seq,id:cmd.product.id,mode:cmd.mode||'',score:cmd.score||null,fast:fastPartial,latencyMs:recognizedAt?Math.max(0,diagAt-recognizedAt):null}].slice(-20);
   }else if(cmd.type==='none'&&(hasTrigger||carry)){
     r.voiceMisses=[...(r.voiceMisses||[]),{at:diagAt,raw:text,normalized:normalize(text),reason:cmd.reason||'',hint:commandHint(cmd),candidates:(cmd.candidates||[]).slice(0,3).map(c=>({seq:c.product?.seq??null,name:c.product?.mainAlias||c.product?.name||'',score:c.score??null,label:c.label||''}))}].slice(-20);
   }else if(cmd.type==='none'&&!partial&&!hasTrigger&&!carry&&r.products?.length){

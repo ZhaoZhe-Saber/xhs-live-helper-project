@@ -50,7 +50,7 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 ## 3. 绝不能回归的红线（踩过坑）
 
 - **严格触发词**：没有“换到/换道/换倒/欢到/还到…”等触发词不得执行裸商品名；**不支持句尾触发**（用户明确拒绝过）；**禁止 carry 续接/pendingTarget 拼接**（用户反馈没说“换到”却切到别的商品，日志中“六号链接/光显住”直接命中就是它）。
-- **partial 不执行切换**：只有 final 才可信；partial 只能用于记录/提示。
+- **partial 默认不执行；只有受控早提交例外**：v1.1.34 起 `canCommitPartial(cmd,products)` 才允许 partial 执行，条件必须同时满足：switch + mode `exact`/`asr-alias` + score≥.97 + 不含数字号 + 文本长度≤mainAlias长度+2且≤7。数字命令、拼音/近音/模糊结果一律等 final；不能把所有 partial 放开（会误切）。早提交会记 `voiceHits.fast=true`，Deduper 防重复。
 - **严格触发词 + 软触发红线**：“看到/看道…”只有后接**完整数字+号/号链接**，或**score≥0.97 的完整商品名（≤6字）**才可当“换到”；普通“看到那个氛”等绝不能触发（v1.1.28 曾因宽松软触发把长句误切44号，已收紧）。
 - **手动改讲解是语音失败的金矿**：`adoptManualExplain` 记录 `manualOverrides`（从哪个 seq 改到哪个 seq、前30秒未命中/尝试/终稿）；诊断输出 `手动修正`。发现手动改商品必须优先查前一次语音失败并写入事故账本，不把手动改当成正常路径。
 - **切换成功后要滚动到新商品**：不能在点击前滚动/强校验（会假报不在原位置）；应在确认“讲解中”已成功后 `scrollIntoView`，让页面跟着选中商品。
@@ -104,7 +104,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.1.33）
+## 7. 当前交接状态（截至 v1.1.34）
+
+- **v1.1.34：受控 partial 快提交，专治“partial 已经正确如 `P:switch(18):看到花电`，final 却丢掉触发词/说成别的”**：仅允许 `canCommitPartial(cmd,products)` = switch + mode `exact`/`asr-alias` + score≥.97 + 非数字号命令 + 文本长度≤mainAlias长度+2 且≤7；数字、pinyin/near/fuzzy 一律仍等 final。执行会记 `voiceHits.fast=true`；后续同目标 final 由 Deduper 3.5s 拦截。不要放宽到全部 partial（会重演 81/24 等中间猜测误切）。
 
 - **v1.1.33：抽奖假报错真根因修复！** `processQueue` 的 lottery 分支缺少 return，成功后继续落到商品 `execute`，约300ms后又发一次 lottery、得到 skipped“中控未读到确定发起”并记 warn。现在 lottery 分支保存 `lotteryResult` 并明确 `return lotteryResult;`，不再二次执行/不再污染 analytics。这个问题解释 v1.1.28/30/32 全部“success 后仍有警告”，之前只改文案没治本。
 - v1.1.33 另：手动切商品**始终**写操作日志“检测到手动切到X号（从Y号）…已记入手动修正”（即使没有近期失败），诊断 `手动修正` 仍保留；点击讲解后**立即**滚动目标行，确认后再滚一次，缩短屏幕跟随滞后。

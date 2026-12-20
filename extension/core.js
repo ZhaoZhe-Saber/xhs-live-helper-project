@@ -389,6 +389,20 @@ function bestLabelMatch(text,label){
   }
   return best;
 }
+// Controlled fast-path for ASR partials: only a complete, very-high-confidence
+// exact/ASR-alias product name may execute before final. Number commands and
+// fuzzy pinyin/near matches always wait for final (a prefix can still grow to a
+// different number/product). Never loosen this to all partials.
+export function canCommitPartial(cmd,products=[]){
+  if(!cmd||cmd.type!=='switch'||!cmd.product)return false;
+  if(!['exact','asr-alias'].includes(cmd.mode||''))return false;
+  if(Number(cmd.score||0)<.97)return false;
+  if(/[0-9零〇一二两三四五六七八九十百千]+号/.test(cmd.text||''))return false;
+  const source=(products||[]).find(p=>p.id===cmd.product.id)||cmd.product;
+  const text=normalize(cmd.text||''),alias=normalize(source.mainAlias||source.name||'');
+  if(!alias||[...text].length>[...alias].length+2)return false;
+  return [...text].length<=7;
+}
 export function matchProductText(raw,products,{partial=false,allowStatement=false}={}){
   const text=normalize(raw),hits=[];
   let mentioned=false;

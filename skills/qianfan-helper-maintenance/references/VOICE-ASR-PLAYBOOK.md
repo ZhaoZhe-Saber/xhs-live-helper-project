@@ -7,7 +7,7 @@
 - 两段式：
   1. `engine=createOnlineRecognizer(...)`：`zipformer2Ctc` 流式小模型，`stream-model.int8.onnx` + `stream-tokens.txt`；端点/临时字幕；`maxActivePaths:4, enableEndpoint:1, rule1MinTrailingSilence:0.6, rule2MinTrailingSilence:0.3, rule3MinUtteranceLength:4`。
   2. `offlineEngine=new OfflineRecognizer(...)`：SenseVoice-int8（`model.int8.onnx` + `tokens.txt`，language:'zh', useInverseTextNormalization:1）整句复识别；在 endpoint 时将缓存 PCM 送入，约 0.4–0.6s（实测 `refineMs` 377–563）。
-- 暂态/终态：partial 只用于显示/诊断（background `if(partial)return` 不执行）；final 才解析。
+- 暂态/终态：partial 默认只用于显示/诊断不执行；v1.1.34 起仅有 `canCommitPartial` 的受控早提交可执行：switch + exact/asr-alias + score≥.97 + 不含数字号 + 文本≤mainAlias+2且≤7；数字/拼音/近音/fuzzy 一律等 final。早提交记录 `voiceHits.fast=true`。
 - 流式终稿和 SenseVoice 终稿双路：`post('text',{text(high),streamText,...})`；background `voice(text,at,partial,alternate)`；若 SenseVoice 终稿 `cmd.type==='none'` 且 alternate 产生 `switch` 且 score≥0.9 则用 alternate（仍需触发词/数字规则）。
 - v1.1.27 起严格禁止 carry / pendingTarget 续接；v1.1.28 软触发“看到/看道…”仅允许完整数字+号/号链接，或 score≥.97 完整商品名（≤6字）；普通长句中的“看到那个氛”不得触发 44号。
 - 手动改讲解：`adoptManualExplain` 写 `manualOverrides`（from/to、近30秒 misses/attempts/finals）并在诊断输出 `手动修正`；这是语音失败的一等证据，不改别名词表、但必须排查并写账本。
