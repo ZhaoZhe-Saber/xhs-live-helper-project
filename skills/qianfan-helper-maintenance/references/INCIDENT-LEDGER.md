@@ -46,6 +46,9 @@
 | 2026-12-20：手动修正显示 `无→105号` 但不知上次说了什么 | 旧 manual override 只显示数量 | v1.1.29 诊断行追加“最后: <voiceAttempt raw>”；告警/手动改商品必须结合近期 misses/attempts/finals 分析 |
 | 2026-12-20：日志大量“看到星光轨迹/看到钻香十字” | ASR 把换到听成看到；v1.1.28 软触发 score≥.97 后可用 | `看到`仅完整数字号或完整商品名≥.97（≤6字）；不是裸商品名自动切换 |
 | 2026-12-20：用户要求弹卡间隔放宽，避免讲完/切换后过早弹卡造成错位 | 原18秒过短；触发后页面确认延迟 | v1.1.30 全链 `18000→20000`、日志“20秒后开始弹卡循环”；用户明确要求，不要回退 |
+| 2026-12-20：初始化第一次“无法打开大屏音轨（AbortError）”，再点一次才好 | `pendingCapture` 120s 可能过期/已被消费；后台直接失败没有用新 streamId 重试 | v1.1.31：TTL→30s；offscreen start 返回 AbortError/无法打开时，background 停旧 offscreen、重新 `tabCapture.getMediaStreamId` 并内部重试一次；仍失败才报错 |
+| 2026-12-20：128号弹卡/切换报“页面状态中断”瞬时误报 | valid() 瞬时读 page state 为假；直接判 uncertain | v1.1.31 switch/card 点击后用 `settledValid(500ms)` 连续检查，仍失效才 uncertain；不重试点击，不把瞬时波动当全局停止 |
+| 2026-12-20：手动修正把先前成功切到1号关联到无→114号 | 手动修正拿最近30s所有 attempts 包括成功 switch | v1.1.31 只取 type==='none' 的失败尝试；手动改商品=语音失败证据，但不得拿其它成功的 switch 乱关联 |
 | 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
 | 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
 | 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |

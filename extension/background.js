@@ -1,4 +1,4 @@
-﻿import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,commandHint,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
@@ -10,7 +10,7 @@ async function takeCapture(tabId){
   if(!value&&capturePromise){try{await capturePromise;}catch{}value=pendingCapture;}
   if(!value){try{value=(await chrome.storage.session.get('pendingCapture')).pendingCapture||null;}catch{}}
   pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}
-  return value&&value.tabId===tabId&&Date.now()-value.at<120000?value.streamId:null;
+  return value&&value.tabId===tabId&&Date.now()-value.at<30000?value.streamId:null;
 }
 function defaultRuntime(modelPrepared){
   return {enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],pageLock:null,status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:modelPrepared?'已下载':'待检查'}};
@@ -419,7 +419,7 @@ async function adoptManualExplain(){
   const prevSeq=q.current?.seq??r.current?.seq??null;
   const nowMs=Date.now();
   const recentMisses=(r.voiceMisses||[]).filter(x=>nowMs-(x.at||0)<30000).slice(-5);
-  const recentAttempts=(r.voiceAttempts||[]).filter(x=>nowMs-(x.at||0)<30000).slice(-10);
+  const recentAttempts=(r.voiceAttempts||[]).filter(x=>x.type==='none'&&nowMs-(x.at||0)<30000).slice(-10);
   const recentFinals=(r.voiceFinals||[]).slice(-10);
   r.manualOverrides=[...(r.manualOverrides||[]),{at:nowMs,from:prevSeq,to:p.seq,misses:recentMisses,attempts:recentAttempts,finals:recentFinals}].slice(-20);
   if(prevSeq!==p.seq)recordAnalytics({type:'manual-override',from:prevSeq,to:p.seq,seq:p.seq,id:p.id,name:p.name});
@@ -637,7 +637,25 @@ async function audioStart(consent,providedStreamId,source='tab',force=false){
     if(!streamId)throw Error('Chrome 尚未授权大屏音频。请在大屏标签页点一次扩展图标后重试；面板不用关闭。');
     if(!current())return;
     lastAudio={streamId,source};
-    const result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId,source});
+    let result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId,source});
+    if(!current())return;
+    if(!result?.ok&&/无法打开大屏音轨|AbortError/.test(result?.message||'')){
+      // A previously remembered capture id may have gone stale. Retry once
+      // inside the same start action with a brand-new stream id, instead of
+      // making the user click "开始监听" a second time.
+      try{
+        await chrome.runtime.sendMessage({to:'offscreen',type:'stop'}).catch(()=>{});
+        let retryId=null;
+        for(let i=0;i<6&&!retryId;i++){
+          try{retryId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab.id});}catch{}
+          if(!retryId)await new Promise(resolve=>setTimeout(resolve,180));
+        }
+        if(retryId){
+          lastAudio={streamId:retryId,source};
+          result=await chrome.runtime.sendMessage({to:'offscreen',type:'start',streamId:retryId,source});
+        }
+      }catch{}
+    }
     if(!current())return;
     if(!result?.ok)throw Error(result?.message||'声音模块未响应，请重新打开插件再试。');
     runtime.listening=true;

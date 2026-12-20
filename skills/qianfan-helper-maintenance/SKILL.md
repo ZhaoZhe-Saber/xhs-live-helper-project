@@ -42,6 +42,7 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 | 改版本、测试、浏览器实跑、GitHub 发布、本机模型文件 | `references/RELEASE-AND-VALIDATION.md` |
 | 用户只发日志/截图/录屏、如何更快定位、如何自迭代 Skill | `references/WORKFLOW-AND-EVOLUTION.md` |
 | Skill 规范/渐进披露/公开最佳实践调研 | `references/SKILL-BEST-PRACTICES.md` |
+| 发布前自检、独立 Reviewer、回归影响面 | `references/REVIEW-GATE.md` |
 | 以后做抖音直播中台助手、搭建工具 Skill | `references/FUTURE-DOUYIN-ASSISTANT.md` |
 | 需要项目结构、函数入口、全局状态 | `references/PROJECT-MAP.md` |
 
@@ -102,7 +103,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.1.30）
+## 7. 当前交接状态（截至 v1.1.31）
+
+- **v1.1.31：**首次开始监听遇 AbortError 时后台用新 streamId 自动重试一次（不要求用户点第二次）；`pendingCapture` TTL 120s→30s；switch/card 点击后 `valid()` 允许500ms稳定重试，减少瞬时状态误报“中断”；手动修正只关联 `type==='none'` 的失败尝试（不再拿别的成功 switch 误关联）。
 
 - **v1.1.30：弹卡循环间隔从18秒改为20秒**（用户明确指令；`nextCardAt` 全链 + 日志文案同步；不要改回18秒）。
 - v1.1.29 重点：自动恢复不再抢 Chrome 焦点（P0）；恢复失败次数总上限；抽奖重复 skipped 不再误报；初始化音轨打开重试 3 次；手动修正诊断带最后语音尝试。
@@ -146,6 +149,7 @@ Vx.y.z 已交付：<一句话根因/结论>。
 - `references/RELEASE-AND-VALIDATION.md` — 测试、模型文件、GitHub API 发布
 - `references/WORKFLOW-AND-EVOLUTION.md` — 用户报错→诊断→修复→自迭代流程、截图/录屏取证、日志对接
 - `references/SKILL-BEST-PRACTICES.md` — Codex/Claude/Anthropic 公开 Skill 最佳实践与渐进披露依据
+- `references/REVIEW-GATE.md` — 发布前根因证据、回归影响面、独立 Reviewer（可调 subagent）问题清单、回滚规则
 - `references/FUTURE-DOUYIN-ASSISTANT.md` — 抖音直播中台/搭建工具 Skill 的复用骨架与调研项
 
 ## 10. Skill 自迭代（每次实际修复后必做）

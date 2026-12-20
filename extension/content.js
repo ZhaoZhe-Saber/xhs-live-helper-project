@@ -374,6 +374,7 @@
     if(busy)throw Error('页面正在处理上一项操作，本次已取消。');
     if(!armed||m.token!==armed.token||Date.now()>armed.expires||m.boot!==boot)throw Error('本场操作授权已过期，已停止。请重新核验。');
     const epoch=cancelEpoch;const valid=()=>{const l=liveInfo();return armed&&epoch===cancelEpoch&&Date.now()<armed.expires&&l.live==='live'&&l.startLabel===armed.startLabel;};
+    const settledValid=async(ms=500)=>{if(valid())return true;const end=Date.now()+ms;while(Date.now()<end){await sleep(100);if(valid())return true;}return false;};
     if(!valid())throw Error('直播状态或本场标识失效，已停止。');
     busy=true;
     try{
@@ -464,7 +465,7 @@
         latestExplain.click();
         for(let i=0;i<20;i++){
           if(i)await sleep(100);
-          if(!valid())return {ok:false,uncertain:true,message:'点击后页面状态中断。请在中控检查结果。'};
+          if(!await settledValid())return {ok:false,uncertain:true,message:'点击后页面状态中断。请在中控检查结果。'};
           let confirmedRow=freshRow;
           if(!freshRow.isConnected){
             const updated=rows().filter(candidate=>{const data=rowData(candidate);return data.seq&&(data.seq===p.seq||data.id===p.id);});
@@ -509,7 +510,7 @@
       try{freshCard.click();}catch{return {ok:false,transient:true,message:'点击弹卡按钮失败，稍后重试。'};}
       for(let i=0;i<12;i++){
         if(i)await sleep(100);
-        if(!valid())return {ok:false,uncertain:true,message:'弹卡后页面状态中断，请在中控检查。'};
+        if(!await settledValid())return {ok:false,uncertain:true,message:'弹卡后页面状态中断，请在中控检查。'};
         if(!current.row.isConnected)break;
         const again=cardButton(current.row);
         if(!again||cardState(again)!=='ready')return {ok:true,clickedAt};
