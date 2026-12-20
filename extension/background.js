@@ -901,7 +901,14 @@ async function dispatchAction(m){await init();switch(m.type){
     const sku=(state.analytics||[]).filter(e=>e.type==='platform-sku'&&product&&(e.id===product.id||e.seq===product.seq));
     const latest=sku.at(-1);
     if(latest)metrics=latest.metrics||latest;
-    return {brief:buildTalkTrackBrief({product,transcripts,metrics}),collectedAt:Date.now()};
+    const evs=(state.analytics||[]).filter(e=>product&&(e.id===product.id||e.seq===product.seq));
+    const history={
+      explainCount:evs.filter(e=>e.type==='explain-start').length,
+      switchCount:evs.filter(e=>e.type==='switch').length,
+      cardCount:evs.filter(e=>e.type==='card').length,
+      explainDurationMs:evs.filter(e=>e.type==='explain-end').reduce((n,e)=>n+(Number(e.durationMs)||0),0)
+    };
+    return {brief:buildTalkTrackBrief({product,transcripts,metrics,history}),collectedAt:Date.now()};
   }
   case 'diagnostic':{
     const r=state.runtime;

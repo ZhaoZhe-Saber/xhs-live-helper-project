@@ -417,7 +417,7 @@ export function canCommitPartial(cmd,products=[]){
 // structured brief from already-collected data; it never mutates runtime state,
 // never switches/cards/lottery, and never fabricates metrics. The actual
 // copywriting is done downstream by an agent/skill/service using `prompt`.
-export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null}={}){
+export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null,history=null}={}){
   const name=product?.name||'';
   const alias=product?.mainAlias||name||'';
   const cleaned=[...(transcripts||[])].map(t=>String(t??'').replace(/<unk>/g,'').replace(/[\s，,。！？!?、；：;]+/g,' ').trim()).filter(Boolean);
@@ -425,10 +425,11 @@ export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null}={
   const points=[];
   for(const m of ALIAS_MODIFIERS)if(name.includes(m)&&!points.includes(m))points.push(m);
   for(const c of ALIAS_CATEGORIES)if(name.includes(c)&&!points.includes(c))points.push(c);
+  const historyLine=history?`本场已讲解${history.explainCount||0}次/弹卡${history.cardCount||0}次/讲解时长${Math.round((history.explainDurationMs||0)/1000)}秒`:null;
   let prompt='';
   if(deduped.length&&alias){
     const lines=deduped.slice(-12).map((t,i)=>`${i+1}. ${t}`).join('\n');
-    prompt=`你是懂珠宝直播的文案助手。基于以下一手信息，为主播生成3条口语化、不重复、可直接照读的讲解话术：\n商品：${alias}\n卖点：${points.join('、')||'从商品名与语境提炼'}\n主播近期原话（含ASR错字，已尽量清洗）：\n${lines}\n要求：口语化、贴合珠宝直播、避免重复形容词、每条15-40字。`;
+    prompt=`你是懂珠宝直播的文案助手。基于以下一手信息，为主播生成3条口语化、不重复、可直接照读的讲解话术：\n商品：${alias}\n卖点：${points.join('、')||'从商品名与语境提炼'}${historyLine?`\n历史：${historyLine}`:''}\n主播近期原话（含ASR错字，已尽量清洗）：\n${lines}\n要求：口语化、贴合珠宝直播、避免重复形容词、每条15-40字。`;
   }
   return {
     product:product?{id:product.id,seq:product.seq,name,mainAlias:alias}:null,
@@ -437,6 +438,7 @@ export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null}={
     correctionStatus:deduped.length?'local-normalized':'empty',
     sellingPoints:points,
     metrics:metrics||null,
+    history:history||null,
     prompt
   };
 }

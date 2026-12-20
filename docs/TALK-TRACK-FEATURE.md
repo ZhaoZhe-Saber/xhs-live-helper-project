@@ -25,7 +25,8 @@
 
 - `core.buildTalkTrackBrief()`：纯函数，可单测；只聚合不修改任何状态。
 - `background` `talk-track` action：只读返回 `{brief, collectedAt}`。
-- 已加单测：验证清洗/去重/卖点/不虚构 metrics。
+- `history` 摘要（v1.2.2）：按当前商品从 `state.analytics` 只读汇总 `explainCount/switchCount/cardCount/explainDurationMs`，写入 brief 与 prompt；不修改 analytics、不虚构。
+- 已加单测：验证清洗/去重/卖点/不虚构 metrics/history 透传。
 
 ## 四、后续 Phase（未实施，避免影响现有功能）
 
