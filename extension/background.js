@@ -387,6 +387,12 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     stopCardLoop();
     await log(res?.uncertain?`${task.product.seq}号弹卡结果未确认（${res.message||'页面状态变化'}）；${keepForLottery?'抽奖结束后自动恢复弹卡，监听继续。':'已停止该商品循环，监听继续。'}`:`${task.product.seq}号弹卡未执行（${res?.message||'页面异常'}）；${keepForLottery?'抽奖结束后自动恢复弹卡，监听继续。':'已停止该商品循环，监听继续。'}`,'warn');
     return {...res,ok:false,skipped:true};
+  }else if(task.kind==='switch'){
+    // A switch click can land but the page state can change before confirmation
+    // (manual switch, list refresh, new instruction). This is not a reason to
+    // shut down the whole listening session; report it and keep monitoring.
+    await log(`${task.product.seq}号切换未确认（${res?.message||'页面状态变化'}）；监听继续，请在中控检查当前商品。`,'warn');
+    return {...res,ok:false,skipped:true};
   }else await shutdown(res?.message||'页面异常，已停止全部任务。');
   return res;
 });}catch(e){
