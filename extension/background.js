@@ -409,6 +409,15 @@ async function adoptManualExplain(){
   const p=(r.products||[]).find(product=>product.id===row.id||product.seq===row.seq);
   if(!p||!p.id||!Number.isInteger(p.seq))return;
   if(q.current?.id===p.id&&q.current?.seq===p.seq)return;
+  const prevSeq=q.current?.seq??r.current?.seq??null;
+  const nowMs=Date.now();
+  const recentMisses=(r.voiceMisses||[]).filter(x=>nowMs-(x.at||0)<30000).slice(-5);
+  const recentAttempts=(r.voiceAttempts||[]).filter(x=>nowMs-(x.at||0)<30000).slice(-10);
+  const recentFinals=(r.voiceFinals||[]).slice(-10);
+  r.manualOverrides=[...(r.manualOverrides||[]),{at:nowMs,from:prevSeq,to:p.seq,misses:recentMisses,attempts:recentAttempts,finals:recentFinals}].slice(-20);
+  if(prevSeq!==p.seq)recordAnalytics({type:'manual-override',from:prevSeq,to:p.seq,seq:p.seq,id:p.id,name:p.name});
+  if(prevSeq!==p.seq&&recentMisses.length)await log(`检测到手动切到${p.seq}号；关联最近语音未命中${recentMisses.length}条，已记入手动修正。`,'warn');
+  if(prevSeq!==p.seq&&!recentMisses.length&&recentAttempts.length)await log(`检测到手动切到${p.seq}号；关联最近语音尝试${recentAttempts.length}条，已记入手动修正。`,'info');
   if(r.current)recordExplainEnd(r.current);
   r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
   q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+18000;
@@ -650,6 +659,7 @@ function diagnosticText(payload){
     `疑似无触发词(最近${(payload.voiceNearMisses||[]).length}): ${(payload.voiceNearMisses||[]).slice(-3).map(m=>`${(m.candidates||[]).map(c=>`${c.seq}:${c.name}`).join('/')} ${m.raw}`).join(' | ')||'无'}`,
     `近期终稿(最近${(payload.voiceFinals||[]).length}): ${(payload.voiceFinals||[]).slice(-20).map(x=>`${x.outcome||'speech'}:${x.text||'<空>'}`).join(' | ')||'无'}`,
     `语音尝试(最近${(payload.voiceAttempts||[]).length}): ${(payload.voiceAttempts||[]).slice(-15).map(x=>`${x.partial?'P':'F'}:${x.type}${x.seq?'('+x.seq+')':''}:${x.raw}`).join(' | ')||'无'}`,
+    `手动修正(最近${(payload.manualOverrides||[]).length}): ${(payload.manualOverrides||[]).slice(-5).map(x=>`${x.from??'无'}→${x.to}号 未命中${x.misses?.length||0} 尝试${x.attempts?.length||0}`).join(' | ')||'无'}`,
     `商品总数: ${payload.products.length}（完整清单保留在 payload.products；文本仅列相关商品）`,
     `相关商品: ${relevant}`,
     `最近识别: ${JSON.stringify(payload.recognition)}`,
@@ -830,7 +840,7 @@ async function dispatchAction(m){await init();switch(m.type){
       live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
-      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),voiceNearMisses:(r.voiceNearMisses||[]).slice(-10),voiceFinals:(r.voiceFinals||[]).slice(-50),voiceAttempts:(r.voiceAttempts||[]).slice(-40),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
+      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),voiceNearMisses:(r.voiceNearMisses||[]).slice(-10),voiceFinals:(r.voiceFinals||[]).slice(-50),voiceAttempts:(r.voiceAttempts||[]).slice(-40),manualOverrides:(r.manualOverrides||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
     };
     return {text:diagnosticText(payload),payload};
   }

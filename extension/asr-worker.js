@@ -183,9 +183,10 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
   // Short phrases like "来换到母" are often cut by a fixed 0.4s silence gate.
   // Complete commands (a number or >=6 chars) still fire at 0.4s; incomplete
   // fragments wait up to 0.8s for the rest of the product name.
-  const looksComplete=/[0-9零〇一二两三四五六七八九十百千]+号/.test(partial)||[...partial].length>=6;
+  const looksComplete=/[0-9零〇一二两三四五六七八九十百千]+号/.test(partial)||[...partial].length>=7;
+  const nearlyComplete=[...partial].length>=6;
   const endpoint=engine.isEndpoint(stream);
-  if(numberEnded||(quiet>=6400&&looksComplete)||(endpoint&&looksComplete)||quiet>=12800||frames>=112000){
+  if(numberEnded||(quiet>=6400&&looksComplete)||(endpoint&&(looksComplete||nearlyComplete))||quiet>=12800||frames>=112000){
     // Consume the last feature frames before reading a completed segment.
     stream.inputFinished();
     while(engine.isReady(stream))engine.decode(stream);

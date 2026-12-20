@@ -36,6 +36,10 @@
 | 2026-12-20：已触发成功仍显示“语音未命中/ambiguous”的假报错 | 前一次长句/旧任务 miss 日志留存；切换/旧任务与手动已讲解竞争，且 content 返回 skipped 而非 already | 去掉点击前 scroll 的 false skip；旧 row 仍讲解返回 already（info）；v1.1.26 switch uncertain 不 shutdown；诊断保留 `语音尝试` 看 P/F 验证是否真的已成功 |
 | 2026-12-20：触发延迟严重 | switch/card 点击前 `scrollIntoView+150ms`，且端点/终审等待 | v1.1.27 移除 scroll+150ms；完整短句0.4s、其他最多0.8s；SenseVoice终审0.4-0.6s；匹配本身毫秒 |
 | 2026-12-20：v1.1.25 日志显示 P:switch(81) 等但无实际切换 | partial 的 P: 记录只是诊断，不执行；携带/旧任务也可能造成假报错 | 仍只 final 执行；不要把 `语音尝试` 的 P: 当成功/失败 |
+| 2026-12-20：长句“你看到那个氛…”被软触发切成44号南瓜半圈 | v1.1.27 的“看到”软触发允许 fuzzy .825 商品匹配 | v1.1.28 收紧：仅完整数字号/号链接，或商品匹配 `score≥.97` 且≤6字；普通“看到…”不切换；测试覆盖 |
+| 2026-12-20：圣诞幸运星/细语流苏说的清楚但没完整获取 | 0.4s 阈值把 6 字商品中途截断（如“换到圣诞幸运”）；端点判定 `looksComplete` 修 | v1.1.28 `looksComplete` 需有号或≥7字；6字短名等 engine endpoint（约0.6s）；<6字/不完整等0.8s；不得简单改回6字0.4s |
+| 2026-12-20：手动从110改41（浅翠心屿/圣诞幸运星等）后仍在旧位置/旧卡/页面不跟 | 手动改是语音失败信号，之前未记录；删滚动后成功切换页面不跟随 | v1.1.28 adoptManualExplain 写 `manualOverrides`（from/to/近30s misses/attempts/finals）并日志；点击确认成功后再 `scrollIntoView`（不在点击前，避免 false 不在原位置）；诊断显示 `手动修正` |
+| 2026-12-20：细语流苏触发成功但页面还停在110 | 为修“不在原位置”把点击前 scroll 删除且没有事后滚动 | v1.1.28 成功后滚动到确认行；不要重新加点击前滚动后强 productRow 校验 |
 | 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
 | 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
 | 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |

@@ -475,6 +475,10 @@
           if(data.id!==p.id||data.seq!==p.seq)continue;
           const next=buttons(confirmedRow);
           if(next.explain.length===1&&explaining(next.explain[0])){
+            // Scroll only AFTER the click is confirmed. Scrolling before the
+            // click caused false "不在原位置"; scrolling now makes the page
+            // follow the selected product without invalidating the target.
+            try{confirmedRow.scrollIntoView({block:'center',behavior:'instant'});}catch{}
             let card=null;try{card=cardButton(confirmedRow);}catch{}
             return {ok:true,clickedAt,cardAutomaticallyShown:Boolean(card&&cardState(card)==='cooling')};
           }

@@ -169,7 +169,7 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
       let productLike=false;
       if(!numberLike&&[...tail].length>=2&&[...tail].length<=6){
         const sub=matchProductText(tail,list,{partial:false,allowStatement:false});
-        productLike=sub.type==='switch'||sub.reason==='ambiguous';
+        productLike=sub.type==='switch'&&Number(sub.score||0)>=.97;
       }
       if(numberLike||productLike)trigger={index:soft.index,length:2};
     }

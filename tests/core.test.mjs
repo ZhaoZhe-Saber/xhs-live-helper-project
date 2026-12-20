@@ -229,3 +229,5 @@ test('商品名后长句不稀释近音命中',()=>{const p=[{seq:128,id:'a',nam
 test('句尾换到不应触发，不保留反向触发能力',()=>{const p=[{seq:118,id:'a',name:'海星耳骨夹',mainAlias:'海星耳骨夹',aliases:[]}];const a=parseCommand('这个是新儿骨甲换到',p,{strictTrigger:true});const b=parseCommand('这个是新儿骨甲换到吧',p,{strictTrigger:true});assert.notEqual(a.type,'switch');assert.notEqual(b.type,'switch');});
 
 test('ASR把换到听成看到时只在完整短命令下软触发',()=>{const p=[{seq:19,id:'a',name:'芒星圆盘',mainAlias:'芒星圆盘',aliases:[]}];assert.equal(parseCommand('看到十九号',p,{strictTrigger:true}).product?.seq,19);assert.notEqual(parseCommand('看到十九号吧这个好看吗我非常喜欢',p,{strictTrigger:true}).type,'switch');});
+
+test('看到后接非完整商品不得软触发',()=>{const p=[{seq:44,id:'a',name:'南瓜半圈',mainAlias:'南瓜半圈',aliases:[]}];assert.notEqual(parseCommand('他你的脖子是那种一直一直有质感的这可以是选这个你看到那个氛',p,{strictTrigger:true}).type,'switch');});

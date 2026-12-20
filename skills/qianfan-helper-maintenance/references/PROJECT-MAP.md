@@ -60,6 +60,6 @@ Chrome：`C:/Program Files/Google/Chrome/Application/chrome.exe`
 - `products-changed` 处理器刷新产品后调用 `adoptManualExplain()`；content 的 card 点击前/滚动后都要检查 `buttons(current.row).explain`。
 - `processQueue` 的 switch 分支 `res.type uncertain / skipped`（非 transient）现在只 log 并返回，不 shutdown；card 分支看 `q.pendingLottery` 决定是否保留 current（抽奖让路）。
 - `recordAnalytics` 在语音切换前没有记 explain-end 会导致时长 0：`voice()` 在 `r.current=null` 前先 `recordExplainEnd(r.current)`。
-- 音频阈值：`asr-worker.js` `loud=Math.sqrt(...)>0.0015`；preRoll 6 块；`quiet>=6400 && looksComplete` 或 `quiet>=12800` 或 endpoint+complete → final；`looksComplete = 有数字号 或 文本长度>=6`。
+- 音频阈值：`asr-worker.js` `loud=Math.sqrt(...)>0.0015`；preRoll 6 块；`looksComplete=有号或文本长度>=7`，`nearlyComplete=长度>=6`；`quiet>=6400&&looksComplete` 或 `endpoint&&(looksComplete||nearlyComplete)` 或 `quiet>=12800` 或 frames>=112000 → final（v1.1.28）。不要把6字全改回0.4s，会截断圣诞幸运星/细语流苏。
 - SenseVoice 丢触发词时：worker post `streamText`，background `voice(...,alternate)` 用 streaming 文本，仅当 alternate 得 `switch` 且 score≥0.9；不放松触发词。
 - 不要提交 `extension/models/model.int8.onnx`/`tokens.txt`（本地已覆盖旧 tracked 文件并被 `skip-worktree`，`.gitignore` 有 `extension/models/`）；要提交模型 README 时可单独 add -f 小文件。

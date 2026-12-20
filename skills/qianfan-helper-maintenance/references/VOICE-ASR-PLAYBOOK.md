@@ -1,6 +1,6 @@
 # 语音/ASR playbook
 
-## 当前架构（v1.1.26）
+## 当前架构（v1.1.28）
 
 - 音频入口：`offscreen.js` 用 `tabCapture.getMediaStreamId` + `getUserMedia` 捕获大屏标签音频；`AudioWorkletNode('qf-capture')` 重采样 48k→16k，每 0.1s 送 1600 samples 到 `asr-worker.js`；PCM 队列 `outstanding` 上限 120（超过才 drop，避免终审时丢音频）。
 - Worker：`asr-worker.js` 经典 Worker，`importScripts('vendor/sherpa-onnx-wasm-nodejs.js','vendor/sherpa-onnx-asr.js','vendor/bzip2.js')`。
@@ -9,7 +9,9 @@
   2. `offlineEngine=new OfflineRecognizer(...)`：SenseVoice-int8（`model.int8.onnx` + `tokens.txt`，language:'zh', useInverseTextNormalization:1）整句复识别；在 endpoint 时将缓存 PCM 送入，约 0.4–0.6s（实测 `refineMs` 377–563）。
 - 暂态/终态：partial 只用于显示/诊断（background `if(partial)return` 不执行）；final 才解析。
 - 流式终稿和 SenseVoice 终稿双路：`post('text',{text(high),streamText,...})`；background `voice(text,at,partial,alternate)`；若 SenseVoice 终稿 `cmd.type==='none'` 且 alternate 产生 `switch` 且 score≥0.9 则用 alternate（仍需触发词/数字规则）。
-- 缓存/端点：`utterance` 从 voice 开始保存 PCM；`preRoll` 6 块（0.6s）；`loud = RMS > 0.0015`；`looksComplete = 有[数字...]+号 || 文本长度>=6`；final 条件：numberEnded || (quiet>=6400 && looksComplete) || (endpoint && looksComplete) || quiet>=12800 || frames>=112000。静音单位 16k samples。
+- v1.1.27 起严格禁止 carry / pendingTarget 续接；v1.1.28 软触发“看到/看道…”仅允许完整数字+号/号链接，或 score≥.97 完整商品名（≤6字）；普通长句中的“看到那个氛”不得触发 44号。
+- 手动改讲解：`adoptManualExplain` 写 `manualOverrides`（from/to、近30秒 misses/attempts/finals）并在诊断输出 `手动修正`；这是语音失败的一等证据，不改别名词表、但必须排查并写账本。
+- 缓存/端点：`utterance` 从 voice 开始保存 PCM；`preRoll` 6 块（0.6s）；`loud = RMS > 0.0015`；`looksComplete = 有[数字...]+号 || 文本长度>=7`；`nearlyComplete = 文本长度>=6`；final 条件：numberEnded || (quiet>=6400 && looksComplete) || (endpoint && (looksComplete||nearlyComplete)) || quiet>=12800 || frames>=112000。静音单位 16k samples。v1.1.28 起6字短名等 engine endpoint（约0.6s），不要回退≥6字全部0.4s，否则“圣诞幸运星/细语流苏”会被截。
 - 模型下载/本地：`extension/models/` 已有四文件（本地）；worker/offscreen `MODEL_FILES` 校验大小+SHA256；`MODEL_VERSION='sensevoice-2025-09-09-v2'`；旧 26MB 模型不再算 ready。准备模型优先 `bundledModel()`（扩展 `models/`），离线无网也 4s。
 
 ### 模型文件与哈希（2025-09-09 SenseVoice）
