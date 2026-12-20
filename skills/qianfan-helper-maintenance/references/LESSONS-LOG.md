@@ -32,6 +32,12 @@
 - **数据真实可信是分析的前提**：抽奖 fall-through 会污染 analytics（多记一条 skipped）；修复后才能做第二阶段分析。
 - **直播看点击率+即时转化率**，加购只辅助；平均在线不是实时开场人数；不要虚构平台私有算法。
 
+## 本轮新增（v1.1.35 / v1.2.0）
+
+- **最大误解：partial vs final 不是二选一的静态规则。** 正确认知是把语音识别当成“带优先级的竞争流”：换到(strong) 是权威入口，看到(soft) 是 ASR 误听回退，partial 是早到的候选、final 是较晚但可能更全的候选；靠 `triggerRank` + Deduper（同目标去重）+ `switchTo` 递增 generation（异目标取消在飞任务）来仲裁谁先谁后、后来如何拦截/覆盖，而不是一条 bool 规则。
+- **最大误解：新功能必须一次端到端上线。** 正确做法是先做只读、可单测、不碰现有切换/抽奖路径的 Phase1 简报（`buildTalkTrackBrief` + `talk-track` action），把需要外部 LLM 的纠错/分析/生成拆成后续 Phase，避免“为加功能引入回归”。
+- **触发优先级要用数据说话**：`voiceHits/voiceAttempts/voiceDiagnostics` 都带 `rank`，否则以后复盘时不知道哪次是 strong 权威入口、哪次是 soft 误听回退。
+
 ## 已废弃（用户明确否决，禁止恢复）
 - 句尾触发（“这个是新儿骨甲换到”→118，用户不需要）。
 - carry 续接 / pendingTarget 拼接（“六号链接/光显住”误切）。
