@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.2.2）
+## 7. 当前交接状态（截至 v1.2.3）
 
+- **v1.2.3：Talk-Track Phase 2 只读入口**：Side Panel 新增「讲解话术」折叠块（生成/复制简报），调用 `talk-track` action，展示商品/卖点/本场历史/近8条原话/prompt；纯只读、不改现有切换/弹卡/抽奖路径；浏览器渲染测试通过。
 - **v1.2.2：Talk-Track Phase1 增强（只读）**：`buildTalkTrackBrief` 新增 `history`（本场该商品 explainCount/switchCount/cardCount/explainDurationMs，来自 `state.analytics` 只读汇总），写入 brief 与 prompt；不写状态、不虚构；单测覆盖 history 透传。
 - **v1.2.1：补齐拉丝金环/蝶结礼物 ASR 别名**：`拉丝金环` 加 `拉斯金环/拉斯金管/拉丝金管/辣丝金环`，`蝶结礼物` 加 `叠结礼物/碟结礼物/铁结礼物/蝶节礼物/叠节礼物`，把常见误听从 pinyin（不能早提交）转为 asr-alias（可早提交）。注意：soft 触发 gate 用的是 `matchProductText`（不查 ASR_ALIASES），`拉斯金管/铁结礼物` 这类仍会被 gate 拦下，属待办——不能只靠别名表覆盖所有。
 - **v1.2.0：讲解话术生成（Talk-Track）Phase 1 落地（只读）**：新增 `core.buildTalkTrackBrief()`（纯函数）与 `background` `talk-track` action，聚合当前商品 + 近50条终稿 + 最新 `platform-sku` metrics，产出话术简报与 prompt；不写 runtime、不触发点击、不虚构 metrics。真实纠错/分析/生成属 Phase 2-4，见 `docs/TALK-TRACK-FEATURE.md`，需先确认联网/隐私。

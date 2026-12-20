@@ -28,12 +28,12 @@
 - `history` 摘要（v1.2.2）：按当前商品从 `state.analytics` 只读汇总 `explainCount/switchCount/cardCount/explainDurationMs`，写入 brief 与 prompt；不修改 analytics、不虚构。
 - 已加单测：验证清洗/去重/卖点/不虚构 metrics/history 透传。
 
-## 四、后续 Phase（未实施，避免影响现有功能）
+## 四、后续 Phase
 
-- Phase 2：Side Panel 增加「话术」入口，一键拉取 brief 并展示/复制。
-- Phase 3：接入专业 agent/skill/外部项目做纠错+分析+生成（需先和用户确认是否联网/上传音频与成本、隐私边界）。
-- Phase 4：把成交/曝光/点击/退款等真实平台指标纳入分析（前提：`platform-sku` 真机确认有值，历史 CSV 平台列一直为空）。
-- Phase 5：把主播采纳的话术与后续成交关联回灌，形成闭环学习（可回写 analytics，但不得改变现有切换/抽奖路径）。
+- Phase 2（v1.2.3 已做，只读）：Side Panel 新增「讲解话术」折叠块 → 「生成话术简报」按钮，调用 `talk-track` action 显示/复制简报；不改现有切换/弹卡/抽奖路径，浏览器渲染测试通过。
+- Phase 3（未实施）：接入专业 agent/skill/外部项目做纠错+分析+生成（需先和用户确认是否联网/上传音频与成本、隐私边界）。
+- Phase 4（未实施）：把成交/曝光/点击/退款等真实平台指标纳入分析（前提：`platform-sku` 真机确认有值，历史 CSV 平台列一直为空）。
+- Phase 5（未实施）：把主播采纳的话术与后续成交关联回灌，形成闭环学习（可回写 analytics，但不得改变现有切换/抽奖路径）。
 
 ## 五、安全边界
 

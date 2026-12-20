@@ -328,6 +328,26 @@ $('save-rules').addEventListener('click',async()=>{
   finally{busy=false;}
 });
 
+$('talk-track')?.addEventListener('click',async()=>{
+  try{
+    const data=await call('talk-track');
+    const b=data?.brief||{};
+    const lines=[];
+    if(b.product)lines.push(`商品：${b.product.seq}号 ${b.product.mainAlias||b.product.name||''}`);
+    if(b.sellingPoints?.length)lines.push(`卖点：${b.sellingPoints.join('、')}`);
+    if(b.history)lines.push(`本场：讲解${b.history.explainCount||0}次 / 弹卡${b.history.cardCount||0}次 / 讲解${Math.round((b.history.explainDurationMs||0)/1000)}秒`);
+    if(b.cleanedTranscripts?.length){lines.push('主播近期原话：');lines.push(...b.cleanedTranscripts.slice(-8).map((t,i)=>`${i+1}. ${t}`));}
+    if(b.prompt)lines.push('','话术提示词（给下游 agent）：',b.prompt);
+    const text=lines.join('\n')||'暂无可用话术数据。';
+    const out=$('talk-track-output');if(out)out.value=text;
+    setText('talk-track-note',`已生成简报 · 只读 · ${new Date().toLocaleTimeString()}`);
+  }catch(e){notify(e.message||'生成话术简报失败',true);setText('talk-track-note',e.message||'生成失败');}
+});
+$('talk-track-copy')?.addEventListener('click',async()=>{
+  const v=$('talk-track-output')?.value||'';
+  if(!v){notify('请先生成话术简报。');return;}
+  await copyText(v);notify('话术简报已复制。');
+});
 const versionNode=$('version');if(versionNode)versionNode.textContent=`V${chrome.runtime.getManifest().version}`;
 void refresh();setInterval(()=>void refresh(),900);
 globalThis.__SIDEPANEL_READY__=true;
