@@ -40,6 +40,11 @@
 | 2026-12-20：圣诞幸运星/细语流苏说的清楚但没完整获取 | 0.4s 阈值把 6 字商品中途截断（如“换到圣诞幸运”）；端点判定 `looksComplete` 修 | v1.1.28 `looksComplete` 需有号或≥7字；6字短名等 engine endpoint（约0.6s）；<6字/不完整等0.8s；不得简单改回6字0.4s |
 | 2026-12-20：手动从110改41（浅翠心屿/圣诞幸运星等）后仍在旧位置/旧卡/页面不跟 | 手动改是语音失败信号，之前未记录；删滚动后成功切换页面不跟随 | v1.1.28 adoptManualExplain 写 `manualOverrides`（from/to/近30s misses/attempts/finals）并日志；点击确认成功后再 `scrollIntoView`（不在点击前，避免 false 不在原位置）；诊断显示 `手动修正` |
 | 2026-12-20：细语流苏触发成功但页面还停在110 | 为修“不在原位置”把点击前 scroll 删除且没有事后滚动 | v1.1.28 成功后滚动到确认行；不要重新加点击前滚动后强 productRow 校验 |
+| P0 2026-12-20：其他 Chrome 标签都无法鼠标点击，停止/移除扩展亦无效，只能重启 | 自动恢复循环每次 force `audioStart` 都 `chrome.tabs.update(active:true)` 把大屏抢回前台；失败后不断重试 | v1.1.29 自动恢复 force 不再激活标签；只有用户主动开始监听才允许激活一次；自动恢复总尝试上限4次、成功后不重置（手动开始才重置），超限停止并提示；不要恢复 focus-steal |
+| 2026-12-20：初始化报错“监听未启动。无法打开大屏音轨…”（前两版没有） | getUserMedia 瞬间失败无重试；offscreen 错误笼统无原因 | v1.1.29 `offscreen.start` getUserMedia 重试3次（250/500ms）并把 `error.name` 写入提示；不要为修恢复破坏初始 user-gesture audioStart |
+| 2026-12-20：抽奖已 success，日志仍有“中控未读到确定发起”误导 | 同一时段后续重复/窗口检查 skipped 被当 warn 原样记录 | v1.1.29 processQueue lottery：若120秒内已有 success，把该 skipped 文案改成“同一时段已有抽奖成功记录，本次重复检查已跳过”，skipped 以 info 级别记录；不把抽奖 skipped 当语音失败 |
+| 2026-12-20：手动修正显示 `无→105号` 但不知上次说了什么 | 旧 manual override 只显示数量 | v1.1.29 诊断行追加“最后: <voiceAttempt raw>”；告警/手动改商品必须结合近期 misses/attempts/finals 分析 |
+| 2026-12-20：日志大量“看到星光轨迹/看到钻香十字” | ASR 把换到听成看到；v1.1.28 软触发 score≥.97 后可用 | `看到`仅完整数字号或完整商品名≥.97（≤6字）；不是裸商品名自动切换 |
 | 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
 | 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
 | 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |

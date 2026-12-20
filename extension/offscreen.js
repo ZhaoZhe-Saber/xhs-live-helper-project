@@ -165,9 +165,12 @@ async function initWorker(){
   }finally{initializing=false;}
 }
 async function start(id,source='tab'){if(active)throw Error('正在监听');const version=cancel;
-  let acquired;
-  try{acquired=await navigator.mediaDevices.getUserMedia({video:false,audio:{mandatory:{chromeMediaSource:source,chromeMediaSourceId:id}}});}
-  catch{throw Error('无法打开大屏音轨。请确认大屏正在播放，关闭其他正在捕获该标签页的工具后重试。');}
+  let acquired,lastError=null;
+  for(let attempt=0;attempt<3&&!acquired;attempt++){
+    try{acquired=await navigator.mediaDevices.getUserMedia({video:false,audio:{mandatory:{chromeMediaSource:source,chromeMediaSourceId:id}}});}
+    catch(e){lastError=e;if(attempt<2)await new Promise(r=>setTimeout(r,250*(attempt+1)));}
+  }
+  if(!acquired)throw Error(`无法打开大屏音轨（${lastError?.name||'音轨授权失败'}）。请确认大屏正在播放，关闭其他正在捕获该标签页的工具后重试。`);
   if(version!==cancel){acquired.getTracks().forEach(t=>t.stop());throw Error('已取消');}
   stream=acquired;
   const track=stream.getAudioTracks()[0];

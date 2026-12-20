@@ -41,6 +41,7 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 | 数据看板为空、场次统计、平台字段、窗口 GPM、爆款/潜在爆款 | `references/ANALYTICS-HOT-ALGORITHM.md` |
 | 改版本、测试、浏览器实跑、GitHub 发布、本机模型文件 | `references/RELEASE-AND-VALIDATION.md` |
 | 用户只发日志/截图/录屏、如何更快定位、如何自迭代 Skill | `references/WORKFLOW-AND-EVOLUTION.md` |
+| Skill 规范/渐进披露/公开最佳实践调研 | `references/SKILL-BEST-PRACTICES.md` |
 | 以后做抖音直播中台助手、搭建工具 Skill | `references/FUTURE-DOUYIN-ASSISTANT.md` |
 | 需要项目结构、函数入口、全局状态 | `references/PROJECT-MAP.md` |
 
@@ -59,6 +60,8 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 - **弹卡/切换/抽奖 result 不确定绝不 shutdown 全部监听**：只结束当前任务并记录警告。
 - **弹卡点击前、滚动后必须重新确认该行仍是“讲解中”**；手动切换后不能继续弹旧商品。
 - **音频看门狗不能空转**：`runtime.listening=true` 时恢复必须用强制重启（停旧 offscreen、递增 generation），不能直接 `audioStart` 返回。
+- **P0：自动恢复绝不能抢焦点/切活动标签**：旧恢复循环 `audioStart(force)` 每次都 `chrome.tabs.update(tab.id,{active:true})`，连续失败会不停把大屏切回前台，导致用户其他 Chrome 标签无法点击；v1.1.29 只有用户主动开始监听时才允许激活大屏，自动恢复禁止 `chrome.tabs.update(active)`；自动恢复总尝试上限4次，成功后不重置计数（手动开始才重置），达到上限停止并提示。
+- **初始化音轨**：`getUserMedia` 偶发失败重试3次（250/500ms）并记录真实 `lastError.name`；不要因为改恢复逻辑把初始授权/标签激活一起改坏。发布前必须跑浏览器回归。
 - **旧内容脚本**：靠版本握手判断（ping 返回 version，与 manifest 不同则重注入）。
 - **大模型/模型文件**：不提交本地 264 MB 模型到大仓库；`extension/models/` 用本地文件 + gitignore/skip-worktree。
 - **诊断不能污染**：无触发词候选放 `voiceNearMisses`，不要塞进 `voiceMisses`；空终稿/partial 必须有 `voiceFinals`/`voiceAttempts` 可查。
@@ -99,9 +102,10 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.1.28）
+## 7. 当前交接状态（截至 v1.1.29）
 
-- 最近本地提交：v1.1.28（软触发收紧、切换成功后滚动、手动修正记录、端点完整性阈值）。远端含 skill 的最新提交见 GitHub。
+- v1.1.29 重点：自动恢复不再抢 Chrome 焦点（P0）；恢复失败次数总上限；抽奖重复 skipped 不再误报；初始化音轨打开重试 3 次；手动修正诊断带最后语音尝试。
+- 最近本地提交与远端以 `git log -1` / GitHub 为准；模型、Skill 路径沿用。
 - 模型已放本机 `extension/models/`（4 个文件，约 264 MB），无需重新下载；首次/升级后点「准备语音模型」约 4 秒。
 - 未完全解决的真实问题：
   - `花印鎏章/花甸藏珠` 等可能 ASR 丢触发词/只出部分文本；靠 `voiceAttempts / voiceFinals` 日志定位，别硬猜；
@@ -140,6 +144,7 @@ Vx.y.z 已交付：<一句话根因/结论>。
 - `references/ANALYTICS-HOT-ALGORITHM.md` — 数据/窗口/GPM/爆款公式与当前证据
 - `references/RELEASE-AND-VALIDATION.md` — 测试、模型文件、GitHub API 发布
 - `references/WORKFLOW-AND-EVOLUTION.md` — 用户报错→诊断→修复→自迭代流程、截图/录屏取证、日志对接
+- `references/SKILL-BEST-PRACTICES.md` — Codex/Claude/Anthropic 公开 Skill 最佳实践与渐进披露依据
 - `references/FUTURE-DOUYIN-ASSISTANT.md` — 抖音直播中台/搭建工具 Skill 的复用骨架与调研项
 
 ## 10. Skill 自迭代（每次实际修复后必做）

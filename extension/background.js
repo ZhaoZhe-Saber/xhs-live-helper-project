@@ -322,7 +322,14 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       const beforeTabs=new Set((await chrome.tabs.query({})).map(t=>t.id));
       let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
       if(liveLottery&&res&&!res.ok&&!res.uncertain&&!res.dry){const direct=await lotteryNewTab(beforeTabs,entry);if(direct)res=direct;}
-      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';await log(entry.message,res?.ok?'info':'warn');
+      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';
+      // A skipped duplicate/lookup after a nearby successful lottery must not be
+      // shown as an error; it misleads the operator into thinking the draw failed.
+      if(entry.status==='skipped'&&/中控未读到|窗口状态变化|已关闭/.test(entry.message)){
+        const recentSuccess=Object.values(state.ledger).some(x=>x!==entry&&x.status==='success'&&Math.abs((x.endedAt||x.at||0)-(entry.at||0))<120000);
+        if(recentSuccess)entry.message='同一时段已有抽奖成功记录，本次重复检查已跳过。';
+      }
+      await log(entry.message,entry.status==='skipped'?'info':entry.status==='success'?'info':'warn');
       recordAnalytics({type:'lottery',status:entry.status,scheduledAt:entry.at,clickedAt:res?.clickedAt,message:entry.message});
       if(!res||res.uncertain){await log('抽奖结果不明：只停止本次抽奖，语音和弹卡继续；请人工检查，程序不重试。','warn');return res;}
     }finally{r.pageLock=null;}
@@ -464,9 +471,16 @@ async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now
   disconnectSince=0;sessionSince=0;
   if(state.runtime.listening&&lastAudioTickAt&&Date.now()-lastAudioTickAt>12000){
     lastAudioTickAt=Date.now();
-    await log('音频心跳超过12秒未收到，正在尝试自动恢复监听。','warn');
-    if(lastAudio)scheduleAudioRecovery(lastAudio);
-    else{state.runtime.listening=false;state.runtime.audioPhase=null;await log('音频通道已停止，请重新点「开始监听」授权。','warn');}
+    if(audioRecoveryAttempts>=4){
+      state.runtime.listening=false;
+      state.runtime.audioPhase='自动恢复多次失败，请重新点「开始监听」。';
+      await log('自动恢复已连续失败，停止重试；请重新点「开始监听」。','warn');
+      void saveRuntime();
+    }else{
+      await log('音频心跳超过12秒未收到，正在尝试自动恢复监听。','warn');
+      if(lastAudio)scheduleAudioRecovery(lastAudio);
+      else{state.runtime.listening=false;state.runtime.audioPhase=null;await log('音频通道已停止，请重新点「开始监听」授权。','warn');}
+    }
   }
   void adoptManualExplain();
   void probePlatform();
@@ -590,8 +604,13 @@ async function audioStart(consent,providedStreamId,source='tab',force=false){
   if(preparingModel)throw Error('语音模型正在准备，请等模型显示「已下载」。');
   const tab=await pickTab('screen');
   if(tab?.id!==runtime.screenTab)throw Error('请回到刚确认的有声大屏，再点「开始监听」。');
-  const [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
-  if(activeTab?.id!==tab.id)await chrome.tabs.update(tab.id,{active:true}).catch(()=>{});
+  // Never steal focus on an automatic recovery. The old recovery called
+  // chrome.tabs.update(...,{active:true}) every retry, which made the user's
+  // other Chrome tabs/content impossible to click until restart.
+  if(!force){
+    const [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
+    if(activeTab?.id!==tab.id)await chrome.tabs.update(tab.id,{active:true}).catch(()=>{});
+  }
   // Starting audio can also start the already confirmed dry run.
   if(!runtime.enabled)await start();
   const current=()=>generation===audioGeneration&&runtime.enabled;
@@ -624,7 +643,7 @@ async function audioStart(consent,providedStreamId,source='tab',force=false){
     runtime.listening=true;
     wantListening=true;
     lastAudioTickAt=Date.now();
-    audioRecoveryAttempts=0;
+    audioRecoveryAttempts=force?audioRecoveryAttempts:0;
     audioRetryAt=0;
     runtime.audioPhase='本地识别运行中';
     runtime.model={state:'已下载'};
@@ -659,7 +678,7 @@ function diagnosticText(payload){
     `疑似无触发词(最近${(payload.voiceNearMisses||[]).length}): ${(payload.voiceNearMisses||[]).slice(-3).map(m=>`${(m.candidates||[]).map(c=>`${c.seq}:${c.name}`).join('/')} ${m.raw}`).join(' | ')||'无'}`,
     `近期终稿(最近${(payload.voiceFinals||[]).length}): ${(payload.voiceFinals||[]).slice(-20).map(x=>`${x.outcome||'speech'}:${x.text||'<空>'}`).join(' | ')||'无'}`,
     `语音尝试(最近${(payload.voiceAttempts||[]).length}): ${(payload.voiceAttempts||[]).slice(-15).map(x=>`${x.partial?'P':'F'}:${x.type}${x.seq?'('+x.seq+')':''}:${x.raw}`).join(' | ')||'无'}`,
-    `手动修正(最近${(payload.manualOverrides||[]).length}): ${(payload.manualOverrides||[]).slice(-5).map(x=>`${x.from??'无'}→${x.to}号 未命中${x.misses?.length||0} 尝试${x.attempts?.length||0}`).join(' | ')||'无'}`,
+    `手动修正(最近${(payload.manualOverrides||[]).length}): ${(payload.manualOverrides||[]).slice(-5).map(x=>`${x.from??'无'}→${x.to}号 未命中${x.misses?.length||0} 尝试${x.attempts?.length||0}${x.attempts?.length?' 最后:'+(x.attempts.at(-1).raw||'') : ''}`).join(' | ')||'无'}`,
     `商品总数: ${payload.products.length}（完整清单保留在 payload.products；文本仅列相关商品）`,
     `相关商品: ${relevant}`,
     `最近识别: ${JSON.stringify(payload.recognition)}`,
