@@ -54,6 +54,7 @@
 | 2026-12-20：手动切到130/拉丝金环后“日志没有任何提示或变化” | 只在有近期 misses/attempts 时才写手动日志；无关联时只有 adopt 的“检测到讲解”，看不出手动修正 | v1.1.33 手动切换始终写 `检测到手动切到X号（从Y号）；本次自动语音未命中N条，已记入手动修正。`；诊断 `手动修正` 仍列出。 |
 | 2026-12-20：讲解已切换成功，但屏幕仍然慢/加载后才定位 | 成功后滚动只在确认 explaining 后发生，确认循环有时500ms+ | v1.1.33 点击讲解后立刻 `scrollIntoView`（不等确认），确认后再滚一次；仍保留点击前不滚动以免假位置。 |
 | 2026-12-20：花甸藏珠 final 不触发，但日志 `P:switch(18):看到花电`（partial 已完整命中） | 只信 final；SenseVoice final 丢失“看到/换到”或换成别的文本；partial `看到花电` 是 score1 的 asr-alias 完整名 | **v1.1.34** 新增受控 early commit `canCommitPartial`：只允许 switch + exact/asr-alias + score≥.97 + 不含数字号 + 文本≤mainAlias+2且≤7；数字/拼音/near 等仍等 final；`voiceHits.fast=true` 记录；Deduper防重。不要放宽到全部 partial。 |
+| 2026-12-21：拉丝金环/蝶结礼物仍不触发（真实 ASR 把“拉丝金环”听成“拉斯金环”、“蝶结礼物”听成“叠结/碟结礼物”，pinyin 模式无法提前提交） | 缺 ASR_ALIASES 条目，pinyin mode 被 `canCommitPartial` 拒绝，导致 partial 无法早提交 | v1.2.1 新增 ASR_ALIASES：`拉丝金环:['拉斯金环','拉斯金管','拉丝金管','辣丝金环']`、`蝶结礼物:['叠结礼物','碟结礼物','铁结礼物','蝶节礼物','叠节礼物']`，让常见误听变成 asr-alias 可提前提交；`拉斯金管/铁结礼物` 因 soft 触发 gate 用 matchProductText（不查 ASR_ALIASES）仍不会过，记入待办，不能只靠别名表覆盖所有。 |
 | 抽奖与弹卡互相抢 | 抽奖 pending 期间旧 card stop → card uncertain 被 shutdown；q.current 被清 | pendingLottery 时保留 current；card error 不 shutdown；抽奖后 `startCardLoop`；抽奖结果不确定只影响抽奖 |
 | 定时抽奖偶发 skipped/未读到确定发起 | 抽屉状态变化/超时；属独立安全跳过 | 不重试、不把抽奖失败当语音掉线；仍需单独调抽奖抽屉时序 |
 | 内容脚本旧版本/旧文案 | extension reload 后旧 content 仍响应 ping | attach 比较 `alive.version === manifest.version`；不一致清 `__QF_HELPER__` 重注入 |
