@@ -241,11 +241,17 @@ $('listen').addEventListener('click',async()=>{
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
     catch(error){notify(error.message,true);return;}
   }
-  if(screenTab==null){notify('请先连接并确认本场直播。',true);return;}
-  // 用户点击开始：先做这一次受控切屏（如果有必要），再取流。
-  // 不要在这里等很久/多次重试后再切，否则用户手势授权会过期。
-  await activateScreenTabOnce(screenTab,!!snapshot?.runtime?.listening);
-  const streamId=await captureScreen(screenTab);
+  // Do NOT abort when screenTab is still null: watch-live→verify is exactly the
+  // step that confirms the session and discovers the screen tab. The previous
+  // early `return` broke the normal first-time “开始监听” flow.
+  // Only do the one-shot switch/capture when screenTab is already known.
+  let streamId=null;
+  if(screenTab!=null){
+    // 用户点击开始：先做这一次受控切屏（如果有必要），再取流。
+    // 不要在这里等很久/多次重试后再切，否则用户手势授权会过期。
+    await activateScreenTabOnce(screenTab,!!snapshot?.runtime?.listening);
+    streamId=await captureScreen(screenTab);
+  }
   // 侧栏取不到流时也不要提前报错：继续走 watch-live，
   // 后台 audioStart 还有 takeCapture / getMediaStreamId 兜底与重试。
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');

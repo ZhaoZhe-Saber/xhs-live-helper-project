@@ -21,3 +21,12 @@ test('P0 例外：只允许 sidepanel 在用户点击「开始监听」时受控
   assert.match(code,/activateScreenTabOnce/,'必须经 activateScreenTabOnce 冷却/监听中守卫');
   assert.match(code,/lastScreenAutoActivate/,'必须有 8 秒冷却');
 });
+
+test('开始监听不得在 screenTab 尚未发现时提前 return（应由 watch-live→verify 确认本场）',()=>{
+  const code=stripped('sidepanel.js');
+  const i=code.indexOf("$('listen').addEventListener");
+  assert.ok(i>=0);
+  const block=code.slice(i,code.indexOf("$('model').addEventListener",i));
+  assert.equal(block.includes('请先连接并确认本场直播'),false);
+  assert.match(block,/watch-live/);
+});

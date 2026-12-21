@@ -89,3 +89,7 @@
 
 ### v1.3.1 补：显式N号早提交提速
 - `换到七十二号链接这个` 这类 **带真实换到+显式N号+exact score1** 的 partial 允许早提交，少等约0.5s SenseVoice 终审；`换到七十`（无号）、`看到七十二号链接`（软触发）仍不早提交。其余 pinyin/near/模糊不变。为满足“响应更快”。
+
+### v1.3.2 修复：首次点击「开始监听」报“请先连接并确认本场直播。”
+- 截图显示 直播连接● “请到数据大屏确认本场”，点开始监听弹红字“请先连接并确认本场直播。”——这是 v1.3.0 的回归：我在 sidepanel listen handler 加了 `if(screenTab==null) notify(...); return;`，但首次点击时 screenTab 还未被 verify 发现；正常流程应由 `watch-live→verify(sessionConsent)` 自动确认并找大屏。
+- v1.3.2 删除提前 return：只有 screenTab 已知时才切屏/取流，否则直接调用 watch-live 让 verify 完成确认。新增 safety 测试防止该 return 再出现。

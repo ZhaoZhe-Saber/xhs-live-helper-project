@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.1）
+## 7. 当前交接状态（截至 v1.3.2）
 
+- **v1.3.2 修复 v1.3.0 引入的首次启动回归**：我在 `listen` 监听里加了 `if(screenTab==null)notify('请先连接并确认本场直播。');return;`，但 `screenTab` 在首次点击开始监听时本来可能是 null——应由 `watch-live→verify(sessionConsent)` 去确认并发现大屏。已删除该提前 return：screenTab==null 时仍调用 watch-live，只有 screenTab 已知时才做受控切屏/取流。新增 safety 静态测试防止回归。**教训：不能因为“防御性检查”拦截正常首启流程。**
 - **v1.3.1 加速**：显式 `N号` + 真实「换到」+ mode exact score1 的 partial 允许早提交（如“换到七十二号链接这个”），少等一轮 SenseVoice 终审（约0.5s）；软“看到”的数字、裸数字前缀（换到七十）仍不早提交。低置信 near 歧义规则收窄到 `mode==='near'`，不误伤长句 exact/pinyin（旧测试恢复/更新）。
 - **v1.3.0 启动报错根治+提速**：录屏确认报错是 `请手动点到大屏标签页，在扩展图标上点一次授权…`。根因：sidepanel 在模型等待后先做 `captureScreen` 8 次重试(1.28s)才切屏，用户手势授权过期；且取不到流就直接 return，没给后台 `audioStart` 兜底机会。修：模型准备完成后先做一次性受控切屏，再取流；重试缩短为4×120ms；即使侧栏没取到流也继续 `watch-live`，后台还有 `takeCapture`/getMediaStreamId 重试。视频约 1:33 点开始、1:33.5 已提示“监听已启动”，不再需手动点图标。
 - **v1.3.0 语音精准度**：① 共享同名简称（71/72 摩卡珠涟）禁止 partial 早提交，等 final 按同名最新规则选 72；② `换到七十` 等裸数字前缀 partial 也禁止早提交（防 70→72）；③ 相似名 `月光水滴/鸢尾水滴`：低置信(<.9)命中需领先第二名≥.15，否则不切（`湾到约回水地` 不再误切20号，等 final `换到尾水底`→4）；④ 无命中提示改为明确“**无此商品**”；nearest 门槛 .52→.68、margin .04→.08，防无此商品时乱选。测试覆盖。
