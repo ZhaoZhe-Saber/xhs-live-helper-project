@@ -441,7 +441,7 @@ export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null,hi
   let prompt='';
   if(deduped.length&&alias){
     const lines=deduped.slice(-12).map((t,i)=>`${i+1}. ${t}`).join('\n');
-    prompt=`你是懂珠宝直播的文案助手。基于以下一手信息，为主播生成3条口语化、不重复、可直接照读的讲解话术：\n商品：${alias}\n卖点：${points.join('、')||'从商品名与语境提炼'}${historyLine?`\n历史：${historyLine}`:''}\n主播近期原话（含ASR错字，已尽量清洗）：\n${lines}\n要求：口语化、贴合珠宝直播、避免重复形容词、每条15-40字。`;
+    prompt=`请使用 qianfan-talk-track 技能，基于以下千帆助手讲解简报，先做语境纠错与事实核验（未知不编造），再按塑品四步法/FABE 为主播生成3条不同角度、口语化、不重复、可直接照读的讲解话术（每条15-40字）：\n商品：${alias}\n卖点：${points.join('、')||'从商品名与语境提炼'}${historyLine?`\n历史：${historyLine}`:''}\n主播近期原话（含ASR错字，已尽量清洗）：\n${lines}\n约束：不得编造成交/材质/功效；不重复形容词；三条分别偏场景共鸣、卖点可视化、解顾虑/促单。`;
   }
   return {
     product:product?{id:product.id,seq:product.seq,name,mainAlias:alias}:null,

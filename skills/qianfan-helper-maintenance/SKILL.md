@@ -106,7 +106,11 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.2.6）
+## 7. 当前交接状态（截至 v1.2.7）
+
+- **v1.2.7（P0 复发后的彻底止损）：扩展任何 JS 不再调用 `chrome.tabs.update(...,{active:true})`**——删除了 audioStart 初始启动、sidepanel 开始监听兜底、action 图标点击里剩下的全部激活标签；无活跃标签时改为提示用户手动点大屏+点扩展图标授权，不代切。新增 `tests/safety.test.mjs` 静态红线测试（任何 extension JS 出现激活标签调用就失败）。若仍全系统鼠标失灵，扩展沙箱无法直接控制 OS，应查 Chrome/系统/驱动，需用户提供当次状态。
+- **v1.2.7 Talk-Track V2 设计**：新增 `docs/TALK-TRACK-V2-DESIGN.md`（公开调研：微信小店塑品四步法/FABE/GitHub 同类项目；批评 V1 粗糙、提出分层架构 L1 采集/L2 纠错/L3 证据/L4 诊断/L5 生成/L6 反馈）；新增专业话术 Skill `skills/qianfan-talk-track/SKILL.md`（+`.agents`/`.claude`入口）；侧栏话术输出从白框改为深色 `<pre>`，复制带 `qianfan-talk-track` 指令。
+- **v1.2.7 RETROSPECTIVE 隐藏风险深挖**：补了自动切换全部路径、wantListening 恢复不一致、init 自动恢复 q.start、MutationObserver 常驻、900ms state 轮询、恢复旧 streamId、触发仲裁复杂化、Talk-Track 数据可信等风险清单。
 
 - **v1.2.6：Talk-Track Phase 3 方案由用户选定**：不接外部 LLM、扩展保持离线；扩展导出简报（监听原话+本地词典纠错+卖点+本场历史+Prompt），用户复制粘贴给 agent 生成话术。复制按钮已加指导语。**不要擅自改成联网/API**。
 - **v1.2.5：Talk-Track 只取当前商品讲解窗口**：`talk-track` 用当前商品最近一次 `explain-start` 之后的 `voiceFinals`，避免别的商品口播混入话术；`history.windowStart` 记录起点。仍只读。
@@ -173,6 +177,8 @@ Vx.y.z 已交付：<一句话根因/结论>。
 - `references/LESSONS-LOG.md` — 每次「第三自问」沉淀的教训与最大误解（先查这里再动手）
 - `references/RETROSPECTIVE.md` — v1.0.0→v1.1.34+ 全量复盘、决策、遗留硬骨头
 - `../docs/TALK-TRACK-FEATURE.md` — 主播讲解话术生成（Talk-Track）功能设计与落地计划（Phase1 只读已实现）
+- `../docs/TALK-TRACK-V2-DESIGN.md` — Talk-Track V2 调研与重设计（塑品四步法/FABE/GitHub 项目、L1-L6 架构）
+- `../skills/qianfan-talk-track/SKILL.md` — 专业话术助手 Skill（错字纠正→事实分层→诊断→3条口语话术）
 - `references/FUTURE-DOUYIN-ASSISTANT.md` — 抖音直播中台/搭建工具 Skill 的复用骨架与调研项
 
 ## 10. Skill 自迭代（每次实际修复后必做）

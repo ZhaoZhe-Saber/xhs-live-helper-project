@@ -232,9 +232,14 @@ $('listen').addEventListener('click',async()=>{
   let streamId=null;
   if(capture){try{streamId=await capture;}catch{}}
   if(!streamId&&screenTab!=null){
-    const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
-    if(active?.id!==screenTab)await chrome.tabs.update(screenTab,{active:true}).catch(()=>{});
+    // NEVER switch/activate tabs here. Chrome's active-tab stealing loop was
+    // the P0 that made the whole machine's mouse unusable. If Chrome requires
+    // the screen tab to be active, the user clicks it and the extension icon.
     streamId=await captureScreen(screenTab);
+  }
+  if(!streamId&&screenTab!=null){
+    notify('请手动点到大屏标签页，在扩展图标上点一次授权，再回来点「开始监听」。',true);
+    return;
   }
 
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
@@ -339,15 +344,15 @@ $('talk-track')?.addEventListener('click',async()=>{
     if(b.cleanedTranscripts?.length){lines.push('主播近期原话：');lines.push(...b.cleanedTranscripts.slice(-8).map((t,i)=>`${i+1}. ${t}`));}
     if(b.prompt)lines.push('','话术提示词（给下游 agent）：',b.prompt);
     const text=lines.join('\n')||'暂无可用话术数据。';
-    const out=$('talk-track-output');if(out)out.value=text;
+    const out=$('talk-track-output');if(out)out.textContent=text;
     setText('talk-track-note',`已生成简报 · 只读 · ${new Date().toLocaleTimeString()}`);
   }catch(e){notify(e.message||'生成话术简报失败',true);setText('talk-track-note',e.message||'生成失败');}
 });
 $('talk-track-copy')?.addEventListener('click',async()=>{
-  const v=$('talk-track-output')?.value||'';
-  if(!v){notify('请先生成话术简报。');return;}
-  await copyText('请基于以下千帆助手讲解简报，为主播生成3条口语化、不重复、可直接照读的讲解话术（每条15-40字）：\n\n'+v);
-  notify('话术简报已复制，可直接粘贴给 agent 生成话术。');
+  const v=$('talk-track-output')?.textContent||'';
+  if(!v||v.startsWith('点击生成后显示')){notify('请先生成话术简报。');return;}
+  await copyText('请使用 qianfan-talk-track 技能，基于以下千帆助手讲解简报，先做语境纠错与事实核验，再为主播生成3条口语化、不重复、可直接照读的讲解话术（每条15-40字）：\n\n'+v);
+  notify('话术简报已复制，可直接粘贴给话术助手。');
 });
 const versionNode=$('version');if(versionNode)versionNode.textContent=`V${chrome.runtime.getManifest().version}`;
 void refresh();setInterval(()=>void refresh(),900);

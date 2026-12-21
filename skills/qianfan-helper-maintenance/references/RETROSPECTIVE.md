@@ -66,3 +66,31 @@
 - 先采集（监听文本 + 语境纠错 + 成交数据），后分析（专业 agent/skill/外部项目），再生成口语化话术。
 - 绝不把未验证的成交结论当事实；数据真实可信是第二阶段的前提。
 - 详见 `references/TALK-TRACK-FEATURE.md`（落地时创建）。
+
+## 七、v1.2.7 隐藏风险深挖（用户 P0 复发后补）
+
+用户反馈 V1.2.6 时代电脑鼠标又全部无法点击、重启多次才恢复。上一轮只去掉“自动恢复抢焦点”仍不够，这次把**所有会导致标签切换/失焦的调用全部清掉**，并继续挖隐藏风险。
+
+### 已确认并处理
+
+1. **不只自动恢复会抢焦点**：v1.1.29 只修了 `audioStart(force=true)`，但 `audioStart(force=false)` 初始启动、sidepanel「开始监听」兜底、`chrome.action.onClicked` 点击扩展图标 里仍有 `chrome.tabs.update(...,{active:true})`。v1.2.7 全部删除：扩展任何 JS 不再激活标签（新增 `tests/safety.test.mjs` 静态红线，防回归）。
+2. **无活跃标签时捕获可能失败** → 显式提示用户手动点大屏标签并在扩展图标点一次授权，而不是程序代切。宁可多一步操作，不能抢焦点。
+3. **启动辅助写死**：旧 `captureScreen` 兜底先激活标签再取流；删除激活，只重试 `tabCapture.getMediaStreamId({targetTabId})`；失败给清晰提示。
+
+### 仍未根治 / 需真机确认的潜在风险
+
+- **扩展本身跑在 Chrome 沙箱，无法直接控制“整台电脑鼠标”**。若删除所有标签激活后仍出现全系统鼠标失灵，最可能是 Chrome/系统层（驱动、Chrome 进程卡死、音频捕获/显卡驱动冲突）或操作系统问题，不能单靠扩展代码宣称 100% 修复；需要用户提供当次是否正在监听/是否刚启动/任务管理器 CPU/内存、chrome://extensions 报错。扩展侧能做的是**不主动切标签、不无上限重试、失败即停**。
+- **`wantListening` 不随 session 恢复**：Service Worker 重启后 `runtime.listening` 可能仍 true、offscreen 仍在，但 `wantListening=false`，tick 会反复写“正在尝试自动恢复”而 `scheduleAudioRecovery` 直接 return，形成假监听/日志刷屏。后续应统一恢复状态（或强制停止并明确提示重新开始监听）。
+- **`init()` 会从 storage.session 恢复 enabled/session 并自动 `q.start()`**：浏览器/扩展重启后可能自动恢复弹卡循环，虽省事但有“用户没看见就开始自动操作”的隐患；应评估是否要显式确认。
+- **content.js 的 MutationObserver 从注入即开始**：即使没点监听，也会观察 body 的 childList/characterData，命中 goods-card 后 350ms 触发 `products-changed`/refreshProducts。直播评论区高频变化可能带来无谓 CPU。建议只 watching 时开启，unwatch 时 disconnect。
+- **sidepanel 每 900ms 发 `state` 消息**：长期打开面板有持续开销；暂未证实与 P0 有关。
+- **`scheduleAudioRecovery` 闭包捕获旧 streamId**：每次自动恢复先拿旧 id 试 3 次 getUserMedia 再取新 id，增加延迟/重试消耗。
+- **触发仲裁复杂化风险**：strong/soft/rank 规则越多越难维护；必须保持“主播只记：换到+商品/编号”，内部规则由测试兜底，不能要求主播背规则。
+- **Talk-Track 数据可信风险**：旧 CSV 平台列为空、`platform-sku` 未真机有值；目前 `metrics=null` 时绝不计算转化。不能拿单次快照当窗口指标。
+- **数据污染**：抽奖 fall-through 曾重复记 analytics；已修，但仍要定期核对事件数与真实操作。
+
+### 这次行动原则
+
+- 任何“自动切换/自动重试/自动恢复”都要有上限、可解释、可停止；禁止抢用户焦点。
+- 所有新规则先写安全红线测试（静态/单测），不靠人记。
+- 宁缺勿滥：未验证的“智能功能”不发布成默认主路径；Talk-Track 先退回只读简报+专业 Skill，不直接碰自动操作。

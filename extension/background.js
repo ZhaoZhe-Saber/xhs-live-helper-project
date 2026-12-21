@@ -628,13 +628,10 @@ async function audioStart(consent,providedStreamId,source='tab',force=false){
   if(preparingModel)throw Error('语音模型正在准备，请等模型显示「已下载」。');
   const tab=await pickTab('screen');
   if(tab?.id!==runtime.screenTab)throw Error('请回到刚确认的有声大屏，再点「开始监听」。');
-  // Never steal focus on an automatic recovery. The old recovery called
-  // chrome.tabs.update(...,{active:true}) every retry, which made the user's
-  // other Chrome tabs/content impossible to click until restart.
-  if(!force){
-    const [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
-    if(activeTab?.id!==tab.id)await chrome.tabs.update(tab.id,{active:true}).catch(()=>{});
-  }
+  // Never activate/steal focus from any code path. Chrome's tab activation
+  // repeatedly pulling the user back to the live screen was the P0 trigger.
+  // If capture needs the screen tab, the user clicks it themselves; we only
+  // consume a stream id that was granted by their explicit click.
   // Starting audio can also start the already confirmed dry run.
   if(!runtime.enabled)await start();
   const current=()=>generation===audioGeneration&&runtime.enabled;
@@ -1066,7 +1063,8 @@ chrome.tabs.onUpdated.addListener((id,change)=>{if(change.status==='loading'&&(i
 chrome.runtime.onStartup.addListener(()=>void init());
 chrome.runtime.onInstalled.addListener(()=>void init());
 // Both calls must be made synchronously in the action click gesture. Do not
-// await anything before them, and do not switch tabs.
+// await anything before them, and NEVER switch/activate tabs here: repeated
+// active-tab stealing was the P0 "whole computer mouse cannot click" trigger.
 chrome.action.onClicked.addListener(tab=>{
   if(tab?.id==null)return;
   const screenUrl=/\/iframe\/live_screen\/operation/;
@@ -1080,15 +1078,5 @@ chrome.action.onClicked.addListener(tab=>{
     }
   }
   if(chrome.sidePanel?.open)void chrome.sidePanel.open({tabId:tab.id}).catch(()=>{});
-  if(state?.runtime?.listening)return;
-  if(screenUrl.test(tab.url||''))return;
-  void (async()=>{
-    const tabs=await chrome.tabs.query({}).catch(()=>[]);
-    const screen=tabs.find(item=>screenUrl.test(item.url||''));
-    if(screen){
-      await chrome.tabs.update(screen.id,{active:true}).catch(()=>{});
-      if(!pendingCapture&&!capturePromise){try{const streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:screen.id});await rememberCapture(screen.id,streamId);}catch{}}
-    }
-  })();
 });
 if(chrome.sidePanel?.setPanelBehavior)void chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(()=>{});
