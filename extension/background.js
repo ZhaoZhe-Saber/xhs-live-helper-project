@@ -244,6 +244,19 @@ async function verify(consent){if(!state.binding)throw Error('请先连接千帆
   state.runtime.session={id:crypto.randomUUID(),account:control.account,room,startLabel:control.startLabel,controlBoot:control.boot,screenBoot:screen.boot,manualConfirmedAt:Date.now()};
   state.runtime.screen=screen;updateProducts(control);await log('本场已确认。可以开启语音控制或定时抽奖。','info','manual');
   await autoEnableLottery();
+  await autoEnableComments();
+}
+async function autoEnableComments(){
+  const r=state.runtime;
+  if(!r?.session)return;
+  try{
+    if(!r.enabled)await start();
+    if(!r.enabled||!r.session)return;
+    r.autoComments=true;
+    await ensureCommentAlarms();
+    await log('本场已默认启用：定时自动评论。','info','manual');
+    void saveRuntime();
+  }catch(error){await log(`定时自动评论默认开启失败：${String(error?.message||error).slice(0,100)}`,'warn');}
 }
 async function autoEnableLottery(){
   const r=state.runtime;
@@ -1074,8 +1087,8 @@ async function sendScheduledComment(name){
   await init();
   const c=AUTO_COMMENTS.find(x=>x.name===name);if(!c)return;
   const r=state?.runtime;if(!r?.autoComments||!r.enabled||!r.session)return;
-  // Never interfere with an in-flight switch/lottery action.
-  if(r.pageLock==='lottery'||q.activeKind==='lottery'||q.pendingLottery)return;
+  // Never interfere with an in-flight switch/card/lottery action.
+  if(r.pageLock||q.busy||q.activeKind||q.pendingSwitch||q.pendingLottery)return;
   try{
     const {control,screen}=await fresh();
     const error=gate(state.binding,r.session,control,screen);if(error)return;
@@ -1084,10 +1097,14 @@ async function sendScheduledComment(name){
     else await log(`自动评论未发送：${res?.reason||res?.message||'未找到评论输入框或发送按钮'}`,'warn');
   }catch(error){await log(`自动评论失败：${String(error?.message||error).slice(0,80)}`,'warn');}
 }
+let commentQueue=Promise.resolve();
 chrome.alarms.onAlarm.addListener(a=>{
   if(a.name==='qf-recovery')void tick();
   if(a.name==='qf-card')void init().then(()=>processQueue());
-  if(a.name==='qf-comment1'||a.name==='qf-comment2')void sendScheduledComment(a.name);
+  if(a.name==='qf-comment1'||a.name==='qf-comment2'){
+    // Serialize 2-min and 3-min messages when they coincide (every 6 minutes).
+    commentQueue=commentQueue.then(()=>sendScheduledComment(a.name)).catch(()=>{});
+  }
 });
 // Long-lived port from the watched content pages. Each ping resets Chrome's
 // service-worker idle timer, and reconnect after a worker restart restores state.

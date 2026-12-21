@@ -591,18 +591,28 @@
     const box=commentBoxInfo();if(!box?.e)return {ok:false,reason:'未找到评论输入框'};
     const e=box.e;if(!box.btn)return {ok:false,reason:'未找到评论发送按钮'};
     const current=('value'in e?e.value:e.textContent||'').trim();
-    // Never overwrite the operator's own draft.
-    if(current)return {ok:false,reason:'评论输入框里已有内容，未覆盖。'};
+    // Never overwrite the operator's own draft. But if the box still contains
+    // one of OUR two auto-comment texts (the page does not clear it after send),
+    // it is stale, not a draft — let the next scheduled comment replace it.
+    const staleAuto=/^(?:买二送一（仅限当天）：直间买任意两款送福袋|第一次来的宝贝点点关注)/.test(current);
+    if(current&&!staleAuto)return {ok:false,reason:'评论输入框里已有内容，未覆盖。'};
     try{
       e.focus();
-      if(e.isContentEditable){e.textContent=text;e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}
-      else{
-        const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
-        const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
-        if(setter)setter.call(e,text);else e.value=text;
-        e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));
-      }
-      await sleep(120);box.btn.click();await sleep(180);
+      const write=value=>{
+        if(e.isContentEditable){e.textContent=value;e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:value}));}
+        else{
+          const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+          const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+          if(setter)setter.call(e,value);else e.value=value;
+          e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      };
+      write(text);
+      await sleep(120);box.btn.click();await sleep(280);
+      // If the page kept our text in the box, clear it so it cannot block the
+      // next scheduled comment forever. Only clear when it is still OUR text.
+      const after=('value'in e?e.value:e.textContent||'').trim();
+      if(after===text.trim()){write('');await sleep(60);}
       return {ok:true};
     }catch(error){return {ok:false,reason:String(error?.message||error).slice(0,80)};}
   }

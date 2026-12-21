@@ -107,3 +107,11 @@
 - **带尾巴的完整口令 no-match**：`啊好来换到珍珠群吧这个你们去加一个你们喜欢这种金色` 在 v1.3.3 是 no-match，但单独 `换到珍珠群吧` → 59号 near .9125。修复：parseCommand 在 fuzzy none 时，用触发词后的 8/6/4 字前缀重试，score≥.88 才接受；实测该句→59号。
 - **新增自动评论**：两条固定文本，2/3 分钟 via chrome.alarms qf-comment1/2，侧栏开关，content 找输入框和发送按钮；输入框已有内容跳过；抽奖进行中跳过；停用/shutdown 清掉。
 - 抽奖 v1.3.3 的 dispatchedAt/elapsedMs 字段在 v1.3.3 的旧台账记录中不存在（旧记录生成于字段上线前）。下次抽奖才会带；此前 55s 仍只能判定为超过30s deadline。
+
+## v1.3.5（2026-12-21 深夜）
+
+- 自动评论默认开启：verify 成功 → autoEnableComments()（必要时 start）→ autoComments=true + alarms。与抽奖一致本场默认。
+- 自动评论输入框残留：日志 14:25:16 warn“评论输入框里已有内容未覆盖”，紧接 14:25:17 成功 3 分钟评论；原因是页面发送后不清空我们填过的文字。修：若当前值以两条固定自动文案开头，视为陈旧可覆盖，发送后若仍等于本次 text 则写空；用户真实草稿仍然不覆盖。
+- 两个 alarm 在每 6 分钟同时触发会抢输入框：加 `commentQueue` 串行；`sendScheduledComment` 遇 pageLock/q.busy/q.activeKind/pendingSwitch/pendingLottery 跳过，避免与商品/抽奖动抢操作。
+- 语音：红釉波点（mainAlias 红釉波点半）和卡金流光→咖金琉光 匹配由测试覆盖；最新诊断监听=否/中控=无 → 不会有新语音日志，先重新确认本场/开始监听。
+- Talk-Track 第二轮升级：深度书面细节句、四步压缩法、正例与禁忌，避免“形容词堆砌、套话肤浅”。
