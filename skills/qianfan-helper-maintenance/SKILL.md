@@ -106,8 +106,12 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.2）
+## 7. 当前交接状态（截至 v1.3.3）
 
+- **v1.3.3 二次点击才开启监听（v1.3.2 修复仍有残留）**：v1.3.2 的首次点击能调用 watch-live→verify，但当时 `snapshot.runtime.screenTab` 还是 null，所以没切屏/取流；verify 确认后 audioStart 在未激活的大屏上取流失败，要点第二次（此时 screenTab 已回填）才成功。v1.3.3 新增 `resolveScreenTabId(hint)`：先从已打开的大屏 tab 找 screenTab，再走受控切屏→取流→watch-live，**首次点击即可**。
+- **v1.3.3 数据探测自动切「商品」Tab**：`content.js probeWithSkuTab()` 当当前页无 SKU 数据时，在同一大屏 tab 内点击页面自带「商品」Tab（不切换 Chrome 活动标签），等商品表出现后读取，随后切回原 Tab。用户无需长期把大屏停在商品Tab也能取数；纯读、失败回退原探测。
+- **v1.3.3 抽奖失败（skipped）**：v1.3.2 日志台账 `at=13:00:00`、`endedAt=13:00:55.458`，即任务开始后约55s被 content 的 30s deadline 拒绝：`抽奖窗口状态变化或已超过时限`。已将 deadline(含 lotteryNewTab) 30s→90s；ledger 新增 `dispatchedAt`/`elapsedMs`，便于下次定位是哪一步慢。仍需真机验证。
+- **v1.3.3 诊断更完整**：`近期终稿` 输出最近50（原20）、`语音尝试` 最近25（原15），并新增 `手动修正详情`（最近2次 from→to 的失败尝试原文 + 当时终稿）——用户只复制诊断就带够定位证据，无需手动截取。
 - **v1.3.2 修复 v1.3.0 引入的首次启动回归**：我在 `listen` 监听里加了 `if(screenTab==null)notify('请先连接并确认本场直播。');return;`，但 `screenTab` 在首次点击开始监听时本来可能是 null——应由 `watch-live→verify(sessionConsent)` 去确认并发现大屏。已删除该提前 return：screenTab==null 时仍调用 watch-live，只有 screenTab 已知时才做受控切屏/取流。新增 safety 静态测试防止回归。**教训：不能因为“防御性检查”拦截正常首启流程。**
 - **v1.3.1 加速**：显式 `N号` + 真实「换到」+ mode exact score1 的 partial 允许早提交（如“换到七十二号链接这个”），少等一轮 SenseVoice 终审（约0.5s）；软“看到”的数字、裸数字前缀（换到七十）仍不早提交。低置信 near 歧义规则收窄到 `mode==='near'`，不误伤长句 exact/pinyin（旧测试恢复/更新）。
 - **v1.3.0 启动报错根治+提速**：录屏确认报错是 `请手动点到大屏标签页，在扩展图标上点一次授权…`。根因：sidepanel 在模型等待后先做 `captureScreen` 8 次重试(1.28s)才切屏，用户手势授权过期；且取不到流就直接 return，没给后台 `audioStart` 兜底机会。修：模型准备完成后先做一次性受控切屏，再取流；重试缩短为4×120ms；即使侧栏没取到流也继续 `watch-live`，后台还有 `takeCapture`/getMediaStreamId 重试。视频约 1:33 点开始、1:33.5 已提示“监听已启动”，不再需手动点图标。

@@ -174,6 +174,28 @@
     if(finals.length===1&&unique.length)return unique.find(x=>unique.every(y=>y.panel.contains(x.panel)))||null;
     return null;
   }
+  // Data probe must work without asking the operator to keep the screen on the
+  // 商品 tab. If the visible SKU table is absent, click the page's own 商品 tab
+  // (same tab, no active-tab switch), wait for the table, read it, then restore
+  // the original tab. Pure read; best-effort and falls back to the old probe.
+  async function probeWithSkuTab(){
+    let probe=probeMetrics();
+    if(probe.bySku?.length)return probe;
+    const tabEls=[...document.querySelectorAll('[role="tab"],[class*="tab"],[class*="Tab"]')].filter(visible)
+      .map(e=>({e,text:clean(e)})).filter(x=>x.text&&x.text.length<=12&&x.text.includes('商品'));
+    if(!tabEls.length)return probe;
+    const chosen=tabEls.find(x=>x.e.getAttribute('aria-selected')==='true'||/active|selected/i.test(x.e.className||''));
+    const target=tabEls.find(x=>x.text==='商品')||tabEls[0];
+    if(chosen&&chosen.e===target.e)return probe;
+    try{target.e.click();}catch{return probe;}
+    for(let i=0;i<20;i++){
+      await sleep(100);
+      if(parseScreenProductTable().length){probe=probeMetrics();break;}
+    }
+    // Restore the originally selected tab so the operator's view is not changed.
+    if(chosen){try{const back=tabEls.find(x=>x.text===chosen.text);if(back)back.e.click();}catch{}await sleep(120);}
+    return probe;
+  }
   function finalVisible(){
     return docs().some(doc=>[...doc.querySelectorAll('button,[role="button"],a,span,div')].some(e=>visible(e)&&LOTTERY_FINAL.test(clean(e))));
   }
@@ -551,7 +573,7 @@
     if(m.type==='stop'){armed=null;cancelEpoch++;watching=false;stopHeartbeat();stopPort();reply({ok:true});return;}
     (async()=>{
       if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};
-      if(m.type==='data-probe'){const probe=probeMetrics();return {ok:true,at:Date.now(),rows:probe.rows,bySku:probe.bySku};}
+      if(m.type==='data-probe'){const probe=await probeWithSkuTab();return {ok:true,at:Date.now(),rows:probe.rows,bySku:probe.bySku};}
       if(m.type==='explain-state')return {ok:true,rows:rows().map(row=>{const p=rowData(row),b=buttons(row);return {id:p.id,seq:p.seq,explaining:b.explain.some(explaining)};}).filter(x=>x.explaining)};
       if(m.type==='lottery-config'){
         const panel=findLotteryPanel();

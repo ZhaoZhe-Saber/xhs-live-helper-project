@@ -93,3 +93,10 @@
 ### v1.3.2 修复：首次点击「开始监听」报“请先连接并确认本场直播。”
 - 截图显示 直播连接● “请到数据大屏确认本场”，点开始监听弹红字“请先连接并确认本场直播。”——这是 v1.3.0 的回归：我在 sidepanel listen handler 加了 `if(screenTab==null) notify(...); return;`，但首次点击时 screenTab 还未被 verify 发现；正常流程应由 `watch-live→verify(sessionConsent)` 自动确认并找大屏。
 - v1.3.2 删除提前 return：只有 screenTab 已知时才切屏/取流，否则直接调用 watch-live 让 verify 完成确认。新增 safety 测试防止该 return 再出现。
+
+## v1.3.3（2026-12-21 晚）
+
+- **首次点开始监听仍要两次**：v1.3.2 的首次点击在 screenTab=null 时跳过切屏/取流，watch-live→verify 虽确认本场，但 audioStart 在非活动大屏上取流失败；第二次 snapshot.screenTab 回填后才成功。v1.3.3 新增 `resolveScreenTabId(hint)`（查已打开 tab 的 URL）先找到大屏，再受控切屏→capture→watch-live。首次即可。
+- **数据面板平台列长期为空/用户不想停商品Tab**：新增 `probeWithSkuTab()`：content data-probe 发现在无 bySku 时，在同一大屏页面内点击它自己的「商品」Tab（不是切 Chrome 标签），等待表格出现，读取后恢复原 Tab。仍只读、失败回退。
+- **抽奖又失败**：v1.3.2 台账 at=13:00:00, endedAt=13:00:55.458（55秒）后返回 skipped“抽奖窗口状态变化或已超过时限，本次未提交”。content 的 deadline 是 entry.at+30000，所以被超时拒绝。v1.3.3 把 deadline（含 lotteryNewTab 的）30s→90s，并新增 dispatchedAt/elapsedMs 记录各阶段（下次能定位哪一步慢）。尚不能从日志判断哪一步占用了 55s；需要在放大后的超时里看是否成功/日志。
+- **日志看不出问题/要手动截取**：近期终稿显示从20→50、语音尝试15→25，新增“手动修正详情(最近2)”包含 attempts 原文和当时 finals；以后直接复制诊断即可。

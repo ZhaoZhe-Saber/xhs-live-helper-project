@@ -220,6 +220,18 @@ $('bind').addEventListener('click',async()=>{
   await ensureAutoModel();
 });
 let lastScreenAutoActivate=0;
+// First-time start often has runtime.screenTab === null because verify has not run
+// yet. Find the already-open screen tab locally so we can switch + capture on the
+// FIRST click instead of needing a second click after verify populates screenTab.
+async function resolveScreenTabId(hint){
+  if(hint!=null){
+    const tab=await chrome.tabs.get(hint).catch(()=>null);
+    try{if(tab?.id!=null&&new URL(tab.url||'').pathname==='/iframe/live_screen/operation')return hint;}catch{}
+  }
+  const tabs=await chrome.tabs.query({}).catch(()=>[]);
+  const screen=tabs.find(t=>{try{const u=new URL(t.url||'');return u.origin==='https://ark.xiaohongshu.com'&&u.pathname==='/iframe/live_screen/operation';}catch{return false;}});
+  return screen?.id??null;
+}
 // 兼得：只有在用户主动点击「开始监听」且取不到音轨时，才最多切一次大屏标签。
 // 自动恢复/后台/定时器一律不调用本函数；8秒冷却防连点；监听中不切。
 async function activateScreenTabOnce(screenTab,isListening){
@@ -235,7 +247,7 @@ async function activateScreenTabOnce(screenTab,isListening){
 }
 $('listen').addEventListener('click',async()=>{
   if(snapshot?.runtime?.listening){await act('unlisten',{},'已停止监听。');return;}
-  const screenTab=snapshot?.runtime?.screenTab;
+  const screenTab=await resolveScreenTabId(snapshot?.runtime?.screenTab);
   if(snapshot?.runtime?.model?.state!=='已下载'){
     notify('正在准备语音模型…');
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}

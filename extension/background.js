@@ -103,7 +103,7 @@ function recordExplainEnd(product){
 }
 async function message(tab,m){if(tab==null)return null;try{return await chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0});}catch{return null;}}
 async function lotteryNewTab(before,entry){
-  const deadline=entry.at+30000;
+  const deadline=entry.at+90000;
   for(let i=0;i<14;i++){
     await new Promise(r=>setTimeout(r,300));
     if(Date.now()>=deadline)return null;
@@ -323,11 +323,11 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
     r.pageLock='lottery';
     try{
       const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
-      entry.status='dispatched';await save();if(cancelled())return{ok:false};
+      entry.status='dispatched';entry.dispatchedAt=Date.now();await save();if(cancelled())return{ok:false};
       const beforeTabs=new Set((await chrome.tabs.query({})).map(t=>t.id));
-      let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+30000,config:liveLottery?permit.lotteryConfig:null});
+      let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+90000,config:liveLottery?permit.lotteryConfig:null});
       if(liveLottery&&res&&!res.ok&&!res.uncertain&&!res.dry){const direct=await lotteryNewTab(beforeTabs,entry);if(direct)res=direct;}
-      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';lotteryResult=res;
+      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.elapsedMs=entry.endedAt-entry.at;entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';lotteryResult=res;
       // A skipped duplicate/lookup after a nearby successful lottery must not be
       // shown as an error; it misleads the operator into thinking the draw failed.
       let duplicateAfterSuccess=false;
@@ -722,9 +722,10 @@ function diagnosticText(payload){
     `诊断重点: 最终文本=${JSON.stringify(rec.text||'')} 终审=${rec.refined?'SenseVoice':'流式'} 终审耗时=${rec.refineMs??'无'}ms 丢弃音频=${payload.audioStats?.dropped??0} 未命中记录=${(payload.voiceMisses||[]).length}`,
     `最近未命中: ${(payload.voiceMisses||[]).slice(-5).map(m=>`${m.reason}(${(m.candidates||[]).map(c=>c.seq).join('/')}) ${m.raw}`).join(' | ')||'无'}`,
     `疑似无触发词(最近${(payload.voiceNearMisses||[]).length}): ${(payload.voiceNearMisses||[]).slice(-3).map(m=>`${(m.candidates||[]).map(c=>`${c.seq}:${c.name}`).join('/')} ${m.raw}`).join(' | ')||'无'}`,
-    `近期终稿(最近${(payload.voiceFinals||[]).length}): ${(payload.voiceFinals||[]).slice(-20).map(x=>`${x.outcome||'speech'}:${x.text||'<空>'}`).join(' | ')||'无'}`,
-    `语音尝试(最近${(payload.voiceAttempts||[]).length}): ${(payload.voiceAttempts||[]).slice(-15).map(x=>`${x.partial?'P':'F'}:${x.type}${x.seq?'('+x.seq+')':''}:${x.raw}`).join(' | ')||'无'}`,
+    `近期终稿(最近${(payload.voiceFinals||[]).length}): ${(payload.voiceFinals||[]).slice(-50).map(x=>`${x.outcome||'speech'}:${x.text||'<空>'}`).join(' | ')||'无'}`,
+    `语音尝试(最近${(payload.voiceAttempts||[]).length}): ${(payload.voiceAttempts||[]).slice(-25).map(x=>`${x.partial?'P':'F'}:${x.type}${x.seq?'('+x.seq+')':''}:${x.raw}`).join(' | ')||'无'}`,
     `手动修正(最近${(payload.manualOverrides||[]).length}): ${(payload.manualOverrides||[]).slice(-5).map(x=>`${x.from??'无'}→${x.to}号 未命中${x.misses?.length||0} 尝试${x.attempts?.length||0}${x.attempts?.length?' 最后:'+(x.attempts.at(-1).raw||'') : ''}`).join(' | ')||'无'}`,
+    `手动修正详情(最近2): ${(payload.manualOverrides||[]).slice(-2).map(x=>`${x.from??'无'}→${x.to}号 尝试:${(x.attempts||[]).map(a=>a.raw).join(' / ')||'无'} 终稿:${(x.finals||[]).slice(-6).map(f=>f.text||'<空>').join(' | ')||'无'}`).join(' || ')||'无'}`,
     `商品总数: ${payload.products.length}（完整清单保留在 payload.products；文本仅列相关商品）`,
     `相关商品: ${relevant}`,
     `最近识别: ${JSON.stringify(payload.recognition)}`,
