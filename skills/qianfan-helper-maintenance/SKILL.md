@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.2.7）
+## 7. 当前交接状态（截至 v1.2.8）
 
+- **v1.2.8：修 Service Worker 重启后的假监听隐患**：恢复 `listening+offscreen` 时补回 `wantListening=true`，否则看门狗日志“正在尝试自动恢复”但 scheduleAudioRecovery 直接 return；现可正常走 force 恢复（仍不激活标签）。
 - **v1.2.7（P0 复发后的彻底止损）：扩展任何 JS 不再调用 `chrome.tabs.update(...,{active:true})`**——删除了 audioStart 初始启动、sidepanel 开始监听兜底、action 图标点击里剩下的全部激活标签；无活跃标签时改为提示用户手动点大屏+点扩展图标授权，不代切。新增 `tests/safety.test.mjs` 静态红线测试（任何 extension JS 出现激活标签调用就失败）。若仍全系统鼠标失灵，扩展沙箱无法直接控制 OS，应查 Chrome/系统/驱动，需用户提供当次状态。
 - **v1.2.7 Talk-Track V2 设计**：新增 `docs/TALK-TRACK-V2-DESIGN.md`（公开调研：微信小店塑品四步法/FABE/GitHub 同类项目；批评 V1 粗糙、提出分层架构 L1 采集/L2 纠错/L3 证据/L4 诊断/L5 生成/L6 反馈）；新增专业话术 Skill `skills/qianfan-talk-track/SKILL.md`（+`.agents`/`.claude`入口）；侧栏话术输出从白框改为深色 `<pre>`，复制带 `qianfan-talk-track` 指令。
 - **v1.2.7 RETROSPECTIVE 隐藏风险深挖**：补了自动切换全部路径、wantListening 恢复不一致、init 自动恢复 q.start、MutationObserver 常驻、900ms state 轮询、恢复旧 streamId、触发仲裁复杂化、Talk-Track 数据可信等风险清单。

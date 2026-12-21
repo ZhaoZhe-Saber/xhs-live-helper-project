@@ -80,7 +80,7 @@
 ### 仍未根治 / 需真机确认的潜在风险
 
 - **扩展本身跑在 Chrome 沙箱，无法直接控制“整台电脑鼠标”**。若删除所有标签激活后仍出现全系统鼠标失灵，最可能是 Chrome/系统层（驱动、Chrome 进程卡死、音频捕获/显卡驱动冲突）或操作系统问题，不能单靠扩展代码宣称 100% 修复；需要用户提供当次是否正在监听/是否刚启动/任务管理器 CPU/内存、chrome://extensions 报错。扩展侧能做的是**不主动切标签、不无上限重试、失败即停**。
-- **`wantListening` 不随 session 恢复**：Service Worker 重启后 `runtime.listening` 可能仍 true、offscreen 仍在，但 `wantListening=false`，tick 会反复写“正在尝试自动恢复”而 `scheduleAudioRecovery` 直接 return，形成假监听/日志刷屏。后续应统一恢复状态（或强制停止并明确提示重新开始监听）。
+- **`wantListening` 不随 session 恢复**：Service Worker 重启后 `runtime.listening` 可能仍 true、offscreen 仍在，但 `wantListening=false`，tick 会反复写“正在尝试自动恢复”而 `scheduleAudioRecovery` 直接 return，形成假监听/日志刷屏。**v1.2.8 已修：恢复 listening+offscreen 时把 wantListening 置 true。**
 - **`init()` 会从 storage.session 恢复 enabled/session 并自动 `q.start()`**：浏览器/扩展重启后可能自动恢复弹卡循环，虽省事但有“用户没看见就开始自动操作”的隐患；应评估是否要显式确认。
 - **content.js 的 MutationObserver 从注入即开始**：即使没点监听，也会观察 body 的 childList/characterData，命中 goods-card 后 350ms 触发 `products-changed`/refreshProducts。直播评论区高频变化可能带来无谓 CPU。建议只 watching 时开启，unwatch 时 disconnect。
 - **sidepanel 每 900ms 发 `state` 消息**：长期打开面板有持续开销；暂未证实与 P0 有关。

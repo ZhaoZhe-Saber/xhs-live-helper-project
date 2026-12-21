@@ -58,6 +58,10 @@ async function init(){
         const offscreen=(await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length>0;
         if(r.listening&&!offscreen){r.listening=false;r.audioPhase=null;}
       }catch{}
+      // Service-worker restart: restored listening + live offscreen means the
+      // old code left wantListening=false, so the watchdog logged forever but
+      // scheduleAudioRecovery refused to run. Restore the recovery intent.
+      if(r.listening)wantListening=true;
       await chrome.alarms.create('qf-recovery',{periodInMinutes:1});
       if(q.current&&r.liveWrites?.products)startCardLoop();
       await log('已从浏览器休眠中恢复本场自动操作。','warn');
