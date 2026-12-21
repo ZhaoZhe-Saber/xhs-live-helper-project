@@ -219,6 +219,20 @@ $('bind').addEventListener('click',async()=>{
   await act('bind',{},'中控已连接。');
   await ensureAutoModel();
 });
+let lastScreenAutoActivate=0;
+// 兼得：只有在用户主动点击「开始监听」且取不到音轨时，才最多切一次大屏标签。
+// 自动恢复/后台/定时器一律不调用本函数；8秒冷却防连点；监听中不切。
+async function activateScreenTabOnce(screenTab,isListening){
+  if(screenTab==null||isListening)return false;
+  const now=Date.now();
+  if(now-lastScreenAutoActivate<8000)return false;
+  const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
+  if(active?.id===screenTab)return false;
+  lastScreenAutoActivate=now;
+  try{await chrome.tabs.update(screenTab,{active:true});}catch{return false;}
+  await new Promise(resolve=>setTimeout(resolve,350));
+  return true;
+}
 $('listen').addEventListener('click',async()=>{
   if(snapshot?.runtime?.listening){await act('unlisten',{},'已停止监听。');return;}
   const screenTab=snapshot?.runtime?.screenTab;
@@ -232,10 +246,11 @@ $('listen').addEventListener('click',async()=>{
   let streamId=null;
   if(capture){try{streamId=await capture;}catch{}}
   if(!streamId&&screenTab!=null){
-    // NEVER switch/activate tabs here. Chrome's active-tab stealing loop was
-    // the P0 that made the whole machine's mouse unusable. If Chrome requires
-    // the screen tab to be active, the user clicks it and the extension icon.
     streamId=await captureScreen(screenTab);
+  }
+  if(!streamId&&screenTab!=null){
+    const switched=await activateScreenTabOnce(screenTab,!!snapshot?.runtime?.listening);
+    if(switched)streamId=await captureScreen(screenTab);
   }
   if(!streamId&&screenTab!=null){
     notify('请手动点到大屏标签页，在扩展图标上点一次授权，再回来点「开始监听」。',true);
@@ -343,24 +358,15 @@ function talkTrackText(data){
   if(b.prompt)lines.push('','话术提示词（给下游 agent）：',b.prompt);
   return lines.join('\n')||'暂无可用话术数据。';
 }
-async function generateTalkTrack(){
-  const data=await call('talk-track');
-  const text=talkTrackText(data);
-  const out=$('talk-track-output');if(out)out.textContent=text;
-  setText('talk-track-note',`已生成简报 · 只读 · ${new Date().toLocaleTimeString()}`);
-  return text;
-}
 const TALK_TRACK_COPY_PREFIX='请使用 qianfan-talk-track 技能，基于以下千帆助手讲解简报，先做语境纠错与事实核验，再为主播生成3条口语化、不重复、可直接照读的讲解话术（每条15-40字）：\n\n';
-$('talk-track')?.addEventListener('click',async()=>{try{await generateTalkTrack();}catch(e){notify(e.message||'生成话术简报失败',true);setText('talk-track-note',e.message||'生成失败');}});
-$('talk-track-copy')?.addEventListener('click',async()=>{
-  const v=$('talk-track-output')?.textContent||'';
-  if(!v||v.startsWith('点击生成后显示')){notify('请先生成话术简报。');return;}
-  await copyText(TALK_TRACK_COPY_PREFIX+v);notify('话术简报已复制，可直接粘贴给话术助手。');
-});
 $('quick-talk-track')?.addEventListener('click',async()=>{
-  try{const text=await generateTalkTrack();await copyText(TALK_TRACK_COPY_PREFIX+text);notify('话术简报已复制，直接粘贴给话术助手即可。');}
-  catch(e){notify(e.message||'复制话术简报失败',true);}
+  try{
+    const data=await call('talk-track');
+    await copyText(TALK_TRACK_COPY_PREFIX+talkTrackText(data));
+    notify('话术简报已复制，直接粘贴给话术助手即可。');
+  }catch(e){notify(e.message||'复制话术简报失败',true);}
 });
+$('quick-talk-track')?.setAttribute('title','生成当前商品讲解简报并复制给话术助手（只读）');
 const versionNode=$('version');if(versionNode)versionNode.textContent=`V${chrome.runtime.getManifest().version}`;
 void refresh();setInterval(()=>void refresh(),1500);
 globalThis.__SIDEPANEL_READY__=true;

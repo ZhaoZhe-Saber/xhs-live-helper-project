@@ -106,7 +106,11 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.2.9）
+## 7. 当前交接状态（截至 v1.2.10）
+
+- **v1.2.10 兼得自动切屏与安全**：恢复**仅限用户点击「开始监听」且取不到流时**的一次性切大屏（`sidepanel.js activateScreenTabOnce`，8秒冷却，监听中不切，自动恢复/后台/定时永不可调用）；`tests/safety.test.mjs` 改为 background 等永不激活、sidepanel 仅允许这一处受控调用。正常取到流时完全不切标签。
+- **v1.2.10 界面极简**：删除与快捷按钮功能重复的「讲解话术」折叠区（及其中 textarea/生成/复制按钮），只留急停旁一个「复制话术简报」按钮；点一下=生成+复制（带 qianfan-talk-track 指令）。
+- **v1.2.10 话术质量**：`qianfan-talk-track` Skill 增加“高质量校验”（不重复/具体细节/短句口语/有据/轻行动指引）与产品设计借鉴（Notion AI、Grammarly、直播提词器、客服 Copilot）。
 
 - **v1.2.9：快捷「复制话术简报」按钮**（放在急停旁的一级 quick-actions，一键生成+复制，自动带 `qianfan-talk-track` 指令；无需展开折叠块）；Side Panel 轮询 900ms→1500ms；侧栏简报输出深色 `<pre>`。
 - **v1.2.9 语音：soft「看到」后接的 tail 若精确等于某唯一商品的 ASR_ALIASES 别名（如 拉斯金管→拉丝金环、铁结礼物→蝶结礼物）也允许软触发**，之前 gate 用 matchProductText 不查 ASR_ALIASES 会拦掉这些合法别名。已加单测。
