@@ -185,8 +185,13 @@ function accept(pcm){if(!engine)return;let energy=0;for(const x of pcm)energy+=x
   // fragments wait up to 0.8s for the rest of the product name.
   const looksComplete=/[0-9零〇一二两三四五六七八九十百千]+号/.test(partial)||[...partial].length>=7;
   const nearlyComplete=[...partial].length>=6;
+  // “其实我们是有上新的来换到” is NOT a complete command: the target may
+  // arrive after a short pause. Do not let the 0.4s/0.6s endpoint cut it and
+  // lose the latter half (the repeated "没有获取到后半句话" failure). Hold a
+  // dangling trigger up to 2.4s of silence for continuation.
+  const danglingTrigger=/(?:换到|换道|换倒|欢到|还到|环岛|缓到|唤到|患到|环到|欢道|换岛|换套|换淘|换导|欢导|万到|看到|看道|看倒|砍到|堪到|康到)[，,。\s]*$/.test(partial);
   const endpoint=engine.isEndpoint(stream);
-  if(numberEnded||(quiet>=6400&&looksComplete)||(endpoint&&(looksComplete||nearlyComplete))||quiet>=12800||frames>=112000){
+  if(numberEnded||(!danglingTrigger&&quiet>=6400&&looksComplete)||(!danglingTrigger&&endpoint&&(looksComplete||nearlyComplete))||quiet>=(danglingTrigger?24000:12800)||frames>=112000){
     // Consume the last feature frames before reading a completed segment.
     stream.inputFinished();
     while(engine.isReady(stream))engine.decode(stream);

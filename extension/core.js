@@ -293,6 +293,17 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
   if(uniqueDirect.length===1){const{id,seq,name}=uniqueDirect[0];if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text:s,score:1,mode:'asr-alias'};}
   const fuzzy=matchProductText(focus,list,{partial,allowStatement:Boolean(trigger)});
   if(fuzzy.type==='switch'||fuzzy.reason==='ambiguous'||fuzzy.reason==='statement')return {...fuzzy,text:s};
+  // The host often keeps talking after the product name: e.g. “换到珍珠群吧
+  // 这个你们去加一个…”. Full 10-char focus may dilute a near match. Retry
+  // shorter prefixes (longest first) and accept only a confident switch.
+  if(trigger&&fuzzy.type==='none'&&!rawExact.length&&!rawNumbers.length){
+    for(const n of [8,6,4]){
+      if([...focus].length<=n)continue;
+      const prefix=[...focus].slice(0,n).join('');
+      const r=matchProductText(prefix,list,{partial,allowStatement:true});
+      if(r.type==='switch'&&Number(r.score||0)>=.88)return {...r,text:s};
+    }
+  }
   if(rawExact.length||rawNumbers.length)return {type:'none',reason:'statement',text:s};
   if(!list.length)return {type:'none',reason:'no-action',text:s};
   return {type:'none',reason:'no-match',text:s};

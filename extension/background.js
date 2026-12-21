@@ -13,15 +13,24 @@ async function takeCapture(tabId){
   return value&&value.tabId===tabId&&Date.now()-value.at<30000?value.streamId:null;
 }
 function defaultRuntime(modelPrepared){
-  return {enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],pageLock:null,status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:modelPrepared?'已下载':'待检查'}};
+  return {enabled:false,listening:false,session:null,controlTab:null,screenTab:null,current:null,lastCommand:null,products:[],pageLock:null,status:'打开千帆直播中控，点击「连接千帆中控」。',model:{state:modelPrepared?'已下载':'待检查'},autoComments:false};
 }
 async function saveRuntime(){
   if(!state)return;
   const r=state.runtime;
   try{
-    await chrome.storage.session.set({runtime:{enabled:r.enabled,listening:r.listening,session:r.session,liveWrites:r.liveWrites,controlTab:r.controlTab,screenTab:r.screenTab,cardPaused:r.cardPaused,current:r.current,cardClicks:r.cardClicks,model:r.model,lastCommand:r.lastCommand,recognition:r.recognition,audioPhase:r.audioPhase,voiceHits:r.voiceHits,lastAudio}});
+    await chrome.storage.session.set({runtime:{enabled:r.enabled,listening:r.listening,session:r.session,liveWrites:r.liveWrites,controlTab:r.controlTab,screenTab:r.screenTab,cardPaused:r.cardPaused,current:r.current,cardClicks:r.cardClicks,model:r.model,lastCommand:r.lastCommand,recognition:r.recognition,audioPhase:r.audioPhase,voiceHits:r.voiceHits,lastAudio,autoComments:r.autoComments}});
   }catch{}
 }
+// Fixed, user-requested auto comments (simple, no configuration).
+const AUTO_COMMENTS=[
+  {name:'qf-comment1',period:2,text:'买二送一（仅限当天）：直间买任意两款送福袋～扣已拍联系客服才送～不扣不联系无效'},
+  {name:'qf-comment2',period:3,text:'第一次来的宝贝点点关注～不迷路！每周上新！每场整点抽奖！'}
+];
+async function ensureCommentAlarms(){
+  for(const c of AUTO_COMMENTS)await chrome.alarms.create(c.name,{delayInMinutes:c.period,periodInMinutes:c.period}).catch(()=>{});
+}
+async function clearCommentAlarms(){for(const c of AUTO_COMMENTS)await chrome.alarms.clear(c.name).catch(()=>{});}
 async function validateRestoredTabs(){
   const r=state?.runtime;if(!r?.enabled)return;
   const [control,screen]=await Promise.all([r.controlTab,r.screenTab].map(id=>id==null?null:chrome.tabs.get(id).catch(()=>null)));
@@ -41,7 +50,7 @@ async function init(){
     state={...initial,...data.config,runtime:defaultRuntime(modelReady)};
     if(saved){
       const r=state.runtime;
-      for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition','audioPhase','voiceHits'])if(key in saved)r[key]=saved[key];
+      for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition','audioPhase','voiceHits','autoComments'])if(key in saved)r[key]=saved[key];
       if(saved.lastAudio)lastAudio=saved.lastAudio;
       if(r.listening&&!r.audioPhase)r.audioPhase='本地识别运行中';
       if(r.model?.state==='已下载')r.model={state:modelReady?'已下载':'待检查'};
@@ -75,6 +84,7 @@ async function init(){
       await stopAudio();
       await chrome.alarms.clear('qf-recovery');
     }
+    if(r.autoComments&&r.enabled&&r.session)await ensureCommentAlarms();else await clearCommentAlarms();
     await save();
     void saveRuntime();
   })();
@@ -183,8 +193,9 @@ async function shutdown(reason='所有自动操作已停止。',quiet=false,pres
   wantListening=false;audioRecoveryAttempts=0;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}
   epoch++;q.stop();stopCardLoop();voiceSnapshot=null;
   if(!preserveCapture){pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}}
-  if(!state)return;const r=state.runtime;if(r.current)recordExplainEnd(r.current);r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;clock=null;
+  if(!state)return;const r=state.runtime;if(r.current)recordExplainEnd(r.current);r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;r.autoComments=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
+  await clearCommentAlarms();
   await stopAudio();
   for(const item of Object.values(state.ledger))if(item.status==='claimed')item.status='cancelled';await chrome.alarms.clear('qf-recovery');if(!quiet)await log(reason,'warn');void saveRuntime();
 }
@@ -769,6 +780,20 @@ async function dispatchAction(m){await init();switch(m.type){
     await audioStart(m.consent,m.streamId,m.source);
     break;
   }
+  case 'comments-toggle':{
+    const r=state.runtime;
+    if(m.enabled){
+      if(!r.enabled||!r.session)throw Error('请先确认本场直播并开启自动操作。');
+      r.autoComments=true;
+      await ensureCommentAlarms();
+      await log('自动评论已开启：每2分钟一条买二送一/福袋，每3分钟一条关注/上新/整点抽奖。','info','manual');
+    }else{
+      r.autoComments=false;
+      await clearCommentAlarms();
+      await log('自动评论已关闭。','info','manual');
+    }
+    await saveRuntime();break;
+  }
   case 'enable-live':{
     const r=state.runtime,version=epoch;
     const products=m.products===true,lottery=m.lottery===true;
@@ -1045,9 +1070,24 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }));
   result.then(data=>reply({ok:true,data}),e=>reply({ok:false,message:e.message}));return true;
 });
+async function sendScheduledComment(name){
+  await init();
+  const c=AUTO_COMMENTS.find(x=>x.name===name);if(!c)return;
+  const r=state?.runtime;if(!r?.autoComments||!r.enabled||!r.session)return;
+  // Never interfere with an in-flight switch/lottery action.
+  if(r.pageLock==='lottery'||q.activeKind==='lottery'||q.pendingLottery)return;
+  try{
+    const {control,screen}=await fresh();
+    const error=gate(state.binding,r.session,control,screen);if(error)return;
+    const res=await message(r.controlTab,{type:'send-comment',text:c.text});
+    if(res?.ok)await log(`自动评论已发送（每${c.period}分钟）：${c.text.slice(0,20)}…`,'info');
+    else await log(`自动评论未发送：${res?.reason||res?.message||'未找到评论输入框或发送按钮'}`,'warn');
+  }catch(error){await log(`自动评论失败：${String(error?.message||error).slice(0,80)}`,'warn');}
+}
 chrome.alarms.onAlarm.addListener(a=>{
   if(a.name==='qf-recovery')void tick();
   if(a.name==='qf-card')void init().then(()=>processQueue());
+  if(a.name==='qf-comment1'||a.name==='qf-comment2')void sendScheduledComment(a.name);
 });
 // Long-lived port from the watched content pages. Each ping resets Chrome's
 // service-worker idle timer, and reconnect after a worker restart restores state.

@@ -567,11 +567,51 @@
       port.postMessage({type:'ping',boot,at:Date.now()});
     }catch{port=null;if(watching)setTimeout(startPort,800);}
   }
+  function commentBoxInfo(){
+    const inputs=[...document.querySelectorAll('textarea,input[type="text"],[contenteditable="true"]')].filter(visible)
+      .filter(e=>!e.disabled&&!e.readOnly);
+    const scored=inputs.map(e=>{
+      const hint=`${e.getAttribute('placeholder')||''} ${e.getAttribute('aria-label')||''}`;
+      let score=0;
+      if(/发送消息|发送评论|说点什么|评论/.test(hint))score+=6;
+      if(/Enter/i.test(hint))score+=3;
+      let p=e.parentElement;for(let d=0;d<5&&p;d++,p=p.parentElement){if(/发送|评论/.test(clean(p).slice(0,120)))score+=1;}
+      return {e,score};
+    }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+    if(!scored.length)return null;
+    const e=scored[0].e;let btn=null;
+    for(let p=e.parentElement,d=0;d<6&&p&&!btn;d++,p=p.parentElement){
+      const bs=[...p.querySelectorAll('button,[role="button"]')].filter(visible)
+        .filter(b=>/^(?:发送|发送消息|发送评论)$/.test(clean(b))||/发送/.test(b.getAttribute('aria-label')||''));
+      if(bs.length)btn=bs[0];
+    }
+    return {e,btn};
+  }
+  async function sendComment(text){
+    const box=commentBoxInfo();if(!box?.e)return {ok:false,reason:'未找到评论输入框'};
+    const e=box.e;if(!box.btn)return {ok:false,reason:'未找到评论发送按钮'};
+    const current=('value'in e?e.value:e.textContent||'').trim();
+    // Never overwrite the operator's own draft.
+    if(current)return {ok:false,reason:'评论输入框里已有内容，未覆盖。'};
+    try{
+      e.focus();
+      if(e.isContentEditable){e.textContent=text;e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}
+      else{
+        const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+        const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+        if(setter)setter.call(e,text);else e.value=text;
+        e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+      await sleep(120);box.btn.click();await sleep(180);
+      return {ok:true};
+    }catch(error){return {ok:false,reason:String(error?.message||error).slice(0,80)};}
+  }
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(sender.id!==chrome.runtime.id||m?.to!=='content')return;
     if(m.type==='ping'){reply({ok:true,boot,version:QF_VERSION});return;}
     if(m.type==='stop'){armed=null;cancelEpoch++;watching=false;stopHeartbeat();stopPort();reply({ok:true});return;}
     (async()=>{
+      if(m.type==='send-comment')return await sendComment(String(m.text||''));
       if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};
       if(m.type==='data-probe'){const probe=await probeWithSkuTab();return {ok:true,at:Date.now(),rows:probe.rows,bySku:probe.bySku};}
       if(m.type==='explain-state')return {ok:true,rows:rows().map(row=>{const p=rowData(row),b=buttons(row);return {id:p.id,seq:p.seq,explaining:b.explain.some(explaining)};}).filter(x=>x.explaining)};

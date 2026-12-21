@@ -106,8 +106,10 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.3）
+## 7. 当前交接状态（截至 v1.3.4）
 
+- **v1.3.4 修复“后半句话丢失”**：ASR 流式 partial 以触发词结尾（“其实我们是有上新的来换到”）时，原 0.4s/0.6s endpoint 会提前切断，目标词永远进不来。asr-worker 现识别 dangling trigger，沉默可等到 2.4s 继续收音；若后续目标到了，partial 会匹配。另在 `parseCommand` 的 fuzzy 未命中时，用触发词后的前缀 [8,6,4] 依次重试（score≥.88 才接受）——`啊好来换到珍珠群吧这个你们去加一个…` 已能命中59号，解决“说了商品名后还有一长串话就 no-match”。测试覆盖。
+- **v1.3.4 新增定时自动评论**：侧栏语音控制下增“自动评论”开关。固定两条：每2分钟 `买二送一（仅限当天）：直间买任意两款送福袋～扣已拍联系客服才送～不扣不联系无效`；每3分钟 `第一次来的宝贝点点关注～不迷路！每周上新！每场整点抽奖！`。用 Chrome alarms qf-comment1/2（period 2/3min），仅 enabled+session+live gate 通过才发；只在控制页内找评论输入框和“发送”按钮，**输入框已有内容则不覆盖**；抽奖 in-flight 时跳过；shutdown/停止时自动清除说明与自动评论；不用复杂配置。
 - **v1.3.3 二次点击才开启监听（v1.3.2 修复仍有残留）**：v1.3.2 的首次点击能调用 watch-live→verify，但当时 `snapshot.runtime.screenTab` 还是 null，所以没切屏/取流；verify 确认后 audioStart 在未激活的大屏上取流失败，要点第二次（此时 screenTab 已回填）才成功。v1.3.3 新增 `resolveScreenTabId(hint)`：先从已打开的大屏 tab 找 screenTab，再走受控切屏→取流→watch-live，**首次点击即可**。
 - **v1.3.3 数据探测自动切「商品」Tab**：`content.js probeWithSkuTab()` 当当前页无 SKU 数据时，在同一大屏 tab 内点击页面自带「商品」Tab（不切换 Chrome 活动标签），等商品表出现后读取，随后切回原 Tab。用户无需长期把大屏停在商品Tab也能取数；纯读、失败回退原探测。
 - **v1.3.3 抽奖失败（skipped）**：v1.3.2 日志台账 `at=13:00:00`、`endedAt=13:00:55.458`，即任务开始后约55s被 content 的 30s deadline 拒绝：`抽奖窗口状态变化或已超过时限`。已将 deadline(含 lotteryNewTab) 30s→90s；ledger 新增 `dispatchedAt`/`elapsedMs`，便于下次定位是哪一步慢。仍需真机验证。

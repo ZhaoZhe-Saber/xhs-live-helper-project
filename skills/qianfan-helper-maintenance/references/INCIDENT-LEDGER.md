@@ -100,3 +100,10 @@
 - **数据面板平台列长期为空/用户不想停商品Tab**：新增 `probeWithSkuTab()`：content data-probe 发现在无 bySku 时，在同一大屏页面内点击它自己的「商品」Tab（不是切 Chrome 标签），等待表格出现，读取后恢复原 Tab。仍只读、失败回退。
 - **抽奖又失败**：v1.3.2 台账 at=13:00:00, endedAt=13:00:55.458（55秒）后返回 skipped“抽奖窗口状态变化或已超过时限，本次未提交”。content 的 deadline 是 entry.at+30000，所以被超时拒绝。v1.3.3 把 deadline（含 lotteryNewTab 的）30s→90s，并新增 dispatchedAt/elapsedMs 记录各阶段（下次能定位哪一步慢）。尚不能从日志判断哪一步占用了 55s；需要在放大后的超时里看是否成功/日志。
 - **日志看不出问题/要手动截取**：近期终稿显示从20→50、语音尝试15→25，新增“手动修正详情(最近2)”包含 attempts 原文和当时 finals；以后直接复制诊断即可。
+
+## v1.3.4（2026-12-21 晚）
+
+- **后半句丢失/图2森林碎光锁**：v1.3.3 日志 `F:none:其实我们是有上新的来换到` 后，后续终稿是“光我给你们上行了一条这种四细的…”——目标词被 endpointer 在“来换到”处截断。修复：asr-worker 对 dangling trigger 等 2.4s 再 final；if partial ends with 换到/换道/看到… don't endpoint at 0.4s.
+- **带尾巴的完整口令 no-match**：`啊好来换到珍珠群吧这个你们去加一个你们喜欢这种金色` 在 v1.3.3 是 no-match，但单独 `换到珍珠群吧` → 59号 near .9125。修复：parseCommand 在 fuzzy none 时，用触发词后的 8/6/4 字前缀重试，score≥.88 才接受；实测该句→59号。
+- **新增自动评论**：两条固定文本，2/3 分钟 via chrome.alarms qf-comment1/2，侧栏开关，content 找输入框和发送按钮；输入框已有内容跳过；抽奖进行中跳过；停用/shutdown 清掉。
+- 抽奖 v1.3.3 的 dispatchedAt/elapsedMs 字段在 v1.3.3 的旧台账记录中不存在（旧记录生成于字段上线前）。下次抽奖才会带；此前 55s 仍只能判定为超过30s deadline。

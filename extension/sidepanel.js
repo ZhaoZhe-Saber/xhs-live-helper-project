@@ -62,6 +62,9 @@ function renderStatus(){
   $('enable-products').disabled=!products&&(!listening||!session);
   $('product-mode').hidden=products;
   setText('product-mode',products?'':listening?'':'先开始监听');
+  $('enable-comments').checked=!!r.autoComments;
+  $('enable-comments').disabled=!r.enabled||!session;
+  setText('comments-mode',r.autoComments?'开启 · 每2/3分钟':'关闭 · 每2/3分钟');
   $('enable-lottery').checked=lottery;
   $('enable-lottery').disabled=!lottery&&(!session||!(snapshot.next||[]).length);
   const next=snapshot.next?.[0];
@@ -278,6 +281,13 @@ $('enable-products').addEventListener('change',async e=>{
     else await call('disable-live',{feature:'products'});
     notify(checked?'语音控制已开启。':'语音控制已关闭。');
   }catch(error){e.target.checked=!checked;notify(error.message,true);}
+  finally{await refresh();}
+});
+$('enable-comments').addEventListener('change',async e=>{
+  const checked=e.target.checked;
+  e.target.disabled=true;
+  try{await call('comments-toggle',{enabled:checked});notify(checked?'自动评论已开启。':'自动评论已关闭。');}
+  catch(error){e.target.checked=!checked;notify(error.message,true);}
   finally{await refresh();}
 });
 $('enable-lottery').addEventListener('change',async e=>{
