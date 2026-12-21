@@ -414,13 +414,20 @@ function bestLabelMatch(text,label){
 // different number/product). Never loosen this to all partials.
 export function canCommitPartial(cmd,products=[]){
   if(!cmd||cmd.type!=='switch'||!cmd.product)return false;
+  const text=normalize(cmd.text||'');
+  const numericPhrase=/[0-9零〇一二两三四五六七八九十百千]+号/.test(text);
+  if(numericPhrase){
+    // Explicit “N号/链接” IS a complete number command; allow early commit only
+    // with the real 换到 trigger, exact score 1 and a uniquely parsed product
+    // (this is the common case and saves ~0.5s waiting for SenseVoice final).
+    // Bare “换到七十” has no 号 and is rejected below (prefix of 七十二).
+    return hasTriggerPhrase(cmd.text||'')&&cmd.mode==='exact'&&Number(cmd.score||0)>=1;
+  }
+  // Numeric prefixes without “号” are unsafe: “换到七十” can grow into
+  // “换到七十二号”. Wait for final.
+  if(/[0-9零〇一二两三四五六七八九十百千]+$/.test(text))return false;
   if(!['exact','asr-alias'].includes(cmd.mode||''))return false;
   if(Number(cmd.score||0)<.97)return false;
-  const text=normalize(cmd.text||'');
-  // Numeric partials are unsafe: “换到七十” can grow into “换到七十二号”,
-  // “四号” can be a prefix of “四十七号”. Wait for final.
-  if(/[0-9零〇一二两三四五六七八九十百千]+号/.test(text))return false;
-  if(/[0-9零〇一二两三四五六七八九十百千]+$/.test(text))return false;
   const source=(products||[]).find(p=>p.id===cmd.product.id)||cmd.product;
   const alias=normalize(source.mainAlias||source.name||'');
   if(!alias||[...text].length>[...alias].length+2)return false;

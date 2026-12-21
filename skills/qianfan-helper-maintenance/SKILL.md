@@ -51,7 +51,7 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 ## 3. 绝不能回归的红线（踩过坑）
 
 - **严格触发词**：没有“换到/换道/换倒/欢到/还到…”等触发词不得执行裸商品名；**不支持句尾触发**（用户明确拒绝过）；**禁止 carry 续接/pendingTarget 拼接**（用户反馈没说“换到”却切到别的商品，日志中“六号链接/光显住”直接命中就是它）。
-- **partial 默认不执行；只有受控早提交例外**：v1.1.34 起 `canCommitPartial(cmd,products)` 才允许 partial 执行，条件必须同时满足：switch + mode `exact`/`asr-alias` + score≥.97 + 不含数字号 + 文本长度≤mainAlias长度+2且≤7。数字命令、拼音/近音/模糊结果一律等 final；不能把所有 partial 放开（会误切）。早提交会记 `voiceHits.fast=true`，Deduper 防重复。
+- **partial 默认不执行；只有受控早提交例外**：`canCommitPartial(cmd,products)` 才允许 partial 执行。普通商品名需 switch + mode exact/asr-alias + score≥.97 + 文本长度≤mainAlias+2且≤7 + **mainAlias 不与其他商品重复**；**裸数字前缀（换到七十）一律拒绝**；**显式 N号 且带真实“换到”触发 + mode exact + score 1 可早提交**（如“换到七十二号链接这个”），soft“看到”的数字不早提交；拼音/近音/模糊仍等 final。不能全放开（会误切）。早提交记 `voiceHits.fast=true`，Deduper 防重复。
 - **严格触发词 + 软触发红线**：“看到/看道…”只有后接**完整数字+号/号链接**，或**score≥0.97 的完整商品名（≤6字）**才可当“换到”；普通“看到那个氛”等绝不能触发（v1.1.28 曾因宽松软触发把长句误切44号，已收紧）。
 - **触发优先级 `strong(换到) > soft(看到) > none`**：换到是权威入口，优先级高于 partial 提前提交；soft 只是 ASR 误听回退。后来的 strong final 可覆盖先到的 soft partial（同目标去重不双击，异目标 `switchTo` 递增 generation 取消在飞 soft）。`triggerRank()` 负责判定，诊断 `voiceHits/voiceAttempts/voiceDiagnostics` 都带 `rank`。
 - **手动改讲解是语音失败的金矿**：`adoptManualExplain` 记录 `manualOverrides`（从哪个 seq 改到哪个 seq、前30秒未命中/尝试/终稿）；诊断输出 `手动修正`。发现手动改商品必须优先查前一次语音失败并写入事故账本，不把手动改当成正常路径。
@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.0）
+## 7. 当前交接状态（截至 v1.3.1）
 
+- **v1.3.1 加速**：显式 `N号` + 真实「换到」+ mode exact score1 的 partial 允许早提交（如“换到七十二号链接这个”），少等一轮 SenseVoice 终审（约0.5s）；软“看到”的数字、裸数字前缀（换到七十）仍不早提交。低置信 near 歧义规则收窄到 `mode==='near'`，不误伤长句 exact/pinyin（旧测试恢复/更新）。
 - **v1.3.0 启动报错根治+提速**：录屏确认报错是 `请手动点到大屏标签页，在扩展图标上点一次授权…`。根因：sidepanel 在模型等待后先做 `captureScreen` 8 次重试(1.28s)才切屏，用户手势授权过期；且取不到流就直接 return，没给后台 `audioStart` 兜底机会。修：模型准备完成后先做一次性受控切屏，再取流；重试缩短为4×120ms；即使侧栏没取到流也继续 `watch-live`，后台还有 `takeCapture`/getMediaStreamId 重试。视频约 1:33 点开始、1:33.5 已提示“监听已启动”，不再需手动点图标。
 - **v1.3.0 语音精准度**：① 共享同名简称（71/72 摩卡珠涟）禁止 partial 早提交，等 final 按同名最新规则选 72；② `换到七十` 等裸数字前缀 partial 也禁止早提交（防 70→72）；③ 相似名 `月光水滴/鸢尾水滴`：低置信(<.9)命中需领先第二名≥.15，否则不切（`湾到约回水地` 不再误切20号，等 final `换到尾水底`→4）；④ 无命中提示改为明确“**无此商品**”；nearest 门槛 .52→.68、margin .04→.08，防无此商品时乱选。测试覆盖。
 - **v1.3.0 数据真实**：`classifyHotProducts` 只有真实平台指标（platform 有数值）才参与爆款/潜在判定；没有平台数据一律 `level=''` + `缺少平台成交数据，暂不判定`；看板显示“数据不足”，CSV表头“活跃分”。旧版把 19 个只有讲解/弹卡无成交的商品标“爆款”是数据误导。看板提示：平台 SKU 指标需大屏停在「商品」Tab。
