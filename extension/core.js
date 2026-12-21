@@ -180,6 +180,15 @@ export function parseCommand(raw,products,{preview=false,partial=false,strictTri
       if(!numberLike&&[...tail].length>=2&&[...tail].length<=6){
         const sub=matchProductText(tail,list,{partial:false,allowStatement:false});
         productLike=sub.type==='switch'&&Number(sub.score||0)>=.97;
+        // matchProductText does not consult ASR_ALIASES; the soft gate used to
+        // reject exact known mishearings like 拉斯金管 / 铁结礼物 before the
+        // main parser could map them. Accept tail that exactly equals a known
+        // ASR alias of one unique product.
+        if(!productLike){
+          const ids=new Set();
+          for(const p of list)for(const alias of ASR_ALIASES[p.mainAlias]||[])if(alias===tail)ids.add(p.id);
+          productLike=ids.size===1;
+        }
       }
       if(numberLike||productLike)trigger={index:soft.index,length:2};
     }
