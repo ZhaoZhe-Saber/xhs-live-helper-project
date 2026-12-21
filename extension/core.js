@@ -724,7 +724,7 @@ export class Clock{
 // Cancellation never steals a held lock. Emergency stop invalidates the epoch;
 // the running task unwinds before another is permitted to acquire it.
 export class TaskQueue{
-  constructor(){this.generation=0;this.stopEpoch=0;this.activeKind=null;this.busy=false;this.pendingSwitch=null;this.pendingLottery=null;this.current=null;this.paused=false;this.running=false;}
+  constructor(){this.generation=0;this.stopEpoch=0;this.activeKind=null;this.busy=false;this.pendingSwitch=null;this.pendingLottery=null;this.current=null;this.paused=false;this.running=false;this.activeTask=null;}
   start(){if(this.busy)throw Error('上一次操作正在停止，请稍后。');this.generation++;this.running=true;this.paused=false;}
   stop(){this.stopEpoch++;this.generation++;this.running=false;this.current=null;this.pendingSwitch=null;this.pendingLottery=null;}
   switchTo(p){if(!this.running)return;this.pendingSwitch=p;this.current=null;this.generation++;}
@@ -733,10 +733,10 @@ export class TaskQueue{
     if(this.pendingLottery){task={kind:'lottery',job:this.pendingLottery};this.pendingLottery=null;}
     else if(this.pendingSwitch){task={kind:'switch',product:this.pendingSwitch};this.pendingSwitch=null;}
     else if(this.current&&!this.paused)task={kind:'card',product:this.current};else return;
-    const generation=this.generation,stopEpoch=this.stopEpoch;this.busy=true;this.activeKind=task.kind;
+    const generation=this.generation,stopEpoch=this.stopEpoch;this.busy=true;this.activeKind=task.kind;this.activeTask=task;
     const cancelled=()=>!this.running||stopEpoch!==this.stopEpoch||(task.kind!=='lottery'&&generation!==this.generation);
     try{const result=await run(task,cancelled);if(task.kind==='switch'&&!cancelled()&&result?.ok&&!result?.dry)this.current=task.product;return result;}
-    finally{this.busy=false;this.activeKind=null;}
+    finally{this.busy=false;this.activeKind=null;this.activeTask=null;}
   }
 }
 export function gate(binding,session,control,screen,now=Date.now()){

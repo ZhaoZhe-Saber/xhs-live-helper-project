@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.5）
+## 7. 当前交接状态（截至 v1.3.6）
 
+- **v1.3.6 修“同一商品要唤起两次才有反应”的真正竞态**：早期 partial（如“换到森林”）已 `switchTo(27)` 并把 `q.current=null`，但 switch 还在执行时 `q.pendingSwitch` 已被 pump 取走、`q.current` 还没回填；随后 final（“换到森林碎管…”）再次命中同一商品，原检查只看 current/pending → 放行 → `q.switchTo` 再次 `generation++` **取消在途点击并重来**，所以看起来要第二次。修：TaskQueue 增加 `activeTask`；语音去重同时检查 `q.activeKind==='switch' && q.activeTask.product` 同 id/seq 时返回“已在处理中，未重复切换”。测试覆盖。
 - **v1.3.5 自动评论默认开启（与抽奖一致）**：verify 成功后调 `autoEnableComments()`：无 `autoComments` 就置 true（必要时 `start()`）并建 qf-comment1/2 alarm；侧栏开关默认勾选。修了“发送后页面不清空输入框 → 下次判断为草稿 → 永远跳过”的 bug：若框里仍是**我们的两条固定文案**，允许覆盖；发送后若仍残留同一文案则清空。2/3 分钟 alarm 同时到点时用 `commentQueue` 串行发送，不互相覆盖；q.busy/pageLock/pendingSwitch/pendingLottery 时跳过，避免抢操作。
 - **v1.3.5 语音核对**：`换到红釉波点` 对 mainAlias=`红釉波点半` 可 subsequence 0.86 命中；`卡金流光` 经 v1.3.4 前缀重试可命中 `咖金琉光`（已加测试）。最新 v1.3.4 诊断 `监听=否、中控=无`，且操作日志显示 14:33 场次变化已停止——这段时间不会有语音尝试，不是匹配没生效。需要重新确认本场并开始监听后再测。
 - **v1.3.5 Talk-Track 深度升级**：新增“深度书面细节句”章节：四步压缩法（事实单元→共同主语→并句→收束）、花甸藏珠正例、禁忌（不因美而造材质/不串商品/不堆抽象词）、成稿前校验。整体口播可口语，但讲细节的句子书面凝练。

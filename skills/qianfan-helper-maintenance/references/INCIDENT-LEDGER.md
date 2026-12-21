@@ -115,3 +115,8 @@
 - 两个 alarm 在每 6 分钟同时触发会抢输入框：加 `commentQueue` 串行；`sendScheduledComment` 遇 pageLock/q.busy/q.activeKind/pendingSwitch/pendingLottery 跳过，避免与商品/抽奖动抢操作。
 - 语音：红釉波点（mainAlias 红釉波点半）和卡金流光→咖金琉光 匹配由测试覆盖；最新诊断监听=否/中控=无 → 不会有新语音日志，先重新确认本场/开始监听。
 - Talk-Track 第二轮升级：深度书面细节句、四步压缩法、正例与禁忌，避免“形容词堆砌、套话肤浅”。
+
+## v1.3.6（2026-12-21 深夜）
+
+- 重复唤起两次的竞态：日志 `换到森林` fast：true 22ms 命中27；约3秒后 final `换到森林碎管我给大家稍微讲一下` 也命中27。不是ASR重复，也不是前面超时；是在途 switch 期间 q.current=null、q.pendingSwitch 已取走，最后命中未被去重，再次 switchTo→generation++取消在途任务并重启。修：TaskQueue.activeTask；语音判断 activeKind=switch 且 activeTask.product id/seq 相同即“已在处理中，未重复切换”。新增单元测试。
+- 自动评论默认开启、过期文案残留修复、串行队列与忙碌跳过见 v1.3.5。

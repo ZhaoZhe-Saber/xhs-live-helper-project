@@ -611,7 +611,11 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
     return;
   }
   if(!deduper.accept(cmd))return;
-  if((q.current?.id===cmd.product.id&&q.current.seq===cmd.product.seq)||(q.pendingSwitch?.id===cmd.product.id&&q.pendingSwitch.seq===cmd.product.seq)){
+  // The same product can be hit twice in one utterance (early partial + final).
+  // If its switch is ALREADY RUNNING, a second switchTo would bump q.generation,
+  // cancel the in-flight click and start over — the “要唤起两次才有反应” bug.
+  const activeSame=q.activeKind==='switch'&&q.activeTask?.product?.id===cmd.product.id&&q.activeTask?.product?.seq===cmd.product.seq;
+  if((q.current?.id===cmd.product.id&&q.current.seq===cmd.product.seq)||(q.pendingSwitch?.id===cmd.product.id&&q.pendingSwitch.seq===cmd.product.seq)||activeSame){
     r.lastCommand.hint=`${cmd.product.seq}号已在处理中，未重复切换。`;
     return;
   }
