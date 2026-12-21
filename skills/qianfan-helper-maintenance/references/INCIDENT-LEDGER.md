@@ -75,3 +75,14 @@
 - v1.1.19 曾把诊断 payload 的错误候选塞入 `voiceMisses`，导致未命中=20 的假象；已拆 `voiceNearMisses`。
 - 本地 git 历史与 GitHub remote 常分叉（remote 由 API 生成不同 commit hash）：推新版本必须用当前 remote head 作 parent，不能复用旧 parent（会 422 not fast-forward）。
 - 本地 `extension/models/model.int8.onnx`/`tokens.txt` 是旧 tracked 文件被本地覆盖后 `skip-worktree`；不要 `git add -A` 提交 237MB 模型；模型目录在 `.gitignore`。
+
+## 2026-12-21 视频/日志复盘（v1.3.0）
+
+- **首次开始监听报“请手动点到大屏标签页…点扩展图标授权”**（录屏 1:04 出现；1:33 再点才成功）：v1.2.9/v1.2.10 的 `captureScreen` 8×160ms 重试在主流程里先消耗 1.28s，再激活标签，用户手势/捕获授权已过期；而且 `if(!streamId) return` 阻止了后台 audioStart 的 `takeCapture`/getMediaStreamId 兜底。v1.3.0：模型准备后先做一次受控切屏（`activateScreenTabOnce`）再取流，重试4×120ms；侧栏取不到也继续 `watch-live` 让后台兜底；不再提前报这个错。
+- **71/72 同名简称 摩卡珠涟**：partial `来换到摩卡`→72(其实按 partial 早期输出曾快速切换)，final `换到摩卡珠链`→72；共享 mainAlias 时 partial 可能早切错/双切。v1.3.0 `canCommitPartial` 检测到 mainAlias 共享 → 不早提交，等 final（同名默认 newest=72）。
+- **`换到七十` partial 早切 70**：`spokenNumbers` 把无“号”的裸数字前缀当 70，早提交后最终 72 又切。v1.3.0 `canCommitPartial` 拒绝裸数字结尾（`/[0-9零...]+$/`）和显式“号”数字（仍等 final）。
+- **`弯到约回水地` 误切20号月光水滴（应4号鸢尾水滴）**：低置信 near 0.75 击败第二名 4号0.6305，因差值<.05规则没触发。v1.3.0 低置信(<.9)需领先≥.15，否则 ambiguous，等 final `换到原尾水底`(pinyin .97)→4。高置信 tie 仍沿用旧逻辑。
+- **72号没有触发（`万道摩卡珠链哦不对换道` no-trigger）**：语句尾部触发词后无目标；这是 ASR 文本丢掉/错序导致。v1.3.0 无法根治 ASR，但 `canCommitPartial` 同名禁止早提交减少中间错切。
+- **“当前列表无此商品却像跳转/日志不明”**：`matchProductText` nearest 门槛 .52 太低且可乱选；v1.3.0 提到 .68、margin .08；`commandHint no-match` 明确写“当前商品列表里没有这个商品（无此商品），未切换”。
+- **数据看板：无平台指标却显示爆款**：classifyHotProducts 只按讲解/弹卡/切换打分并按相对20%贴“爆款”——数据误导。v1.3.0 只有有数值 platform 指标才参与 labels；无数据 `level=''` + `缺少平台成交数据，暂不判定`；看板显示“数据不足”；CSV“热度分”改“活跃分”；并提示平台SKU需大屏停「商品」Tab。
+- **数据探测失败**：可能大屏不在商品 Tab/内容脚本失效；看板已提示平台 SKU 需「商品」Tab。仍待真机确认。

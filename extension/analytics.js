@@ -11,7 +11,7 @@ function render(){
   const cur=data.current||{products:[]};
   $('session-note').textContent=cur.products?.length?`本场事件 ${cur.count||0} 条`:'未确认场次 / 尚无本场事件';
   $('products-empty').hidden=Boolean(cur.products?.length);
-  $('products').innerHTML=(cur.products||[]).map(p=>`<tr><td>${p.level==='hot'?'🔥 ':p.level==='potential'?'✨ ':''}${p.seq}号 ${esc(p.name)}</td><td>${p.explainCount}</td><td>${fmtMs(p.explainDurationMs)}</td><td>${p.cardClicks}</td><td>${p.switches}</td><td>${p.platform?.click??'—'}</td><td>${p.platform?.exposure??'—'}</td><td>${p.platform?.amount??'—'}</td><td class="level-${p.level}">${p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'—'}</td></tr>`).join('');
+  $('products').innerHTML=(cur.products||[]).map(p=>`<tr><td>${p.level==='hot'?'🔥 ':p.level==='potential'?'✨ ':''}${p.seq}号 ${esc(p.name)}</td><td>${p.explainCount}</td><td>${fmtMs(p.explainDurationMs)}</td><td>${p.cardClicks}</td><td>${p.switches}</td><td>${p.platform?.click??'—'}</td><td>${p.platform?.exposure??'—'}</td><td>${p.platform?.amount??'—'}</td><td class="level-${p.level}" title="${esc(p.levelReason||'')}">${p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'数据不足'}</td></tr>`).join('');
   renderChart();
   const nf=data.networkFields||[];
   $('network-count').textContent=nf.length?`${nf.length} 个接口路径`:'尚无网络字段';

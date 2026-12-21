@@ -182,9 +182,9 @@ async function refresh(){
   finally{refreshing=false;}
 }
 async function captureScreen(tabId){
-  for(let i=0;i<8;i++){
+  for(let i=0;i<4;i++){
     try{return await chrome.tabCapture.getMediaStreamId({targetTabId:tabId});}catch{}
-    await new Promise(resolve=>setTimeout(resolve,160));
+    await new Promise(resolve=>setTimeout(resolve,120));
   }
   return null;
 }
@@ -230,33 +230,24 @@ async function activateScreenTabOnce(screenTab,isListening){
   if(active?.id===screenTab)return false;
   lastScreenAutoActivate=now;
   try{await chrome.tabs.update(screenTab,{active:true});}catch{return false;}
-  await new Promise(resolve=>setTimeout(resolve,350));
+  await new Promise(resolve=>setTimeout(resolve,250));
   return true;
 }
 $('listen').addEventListener('click',async()=>{
   if(snapshot?.runtime?.listening){await act('unlisten',{},'已停止监听。');return;}
   const screenTab=snapshot?.runtime?.screenTab;
-  let capture=null;
-  if(screenTab!=null){try{capture=chrome.tabCapture.getMediaStreamId({targetTabId:screenTab}).catch(()=>null);}catch{}}
   if(snapshot?.runtime?.model?.state!=='已下载'){
     notify('正在准备语音模型…');
     try{await ensureAutoModel();if(snapshot?.runtime?.model?.state!=='已下载'&&autoModel===false)throw Error('请先点「准备模型」。');await waitForModel();}
     catch(error){notify(error.message,true);return;}
   }
-  let streamId=null;
-  if(capture){try{streamId=await capture;}catch{}}
-  if(!streamId&&screenTab!=null){
-    streamId=await captureScreen(screenTab);
-  }
-  if(!streamId&&screenTab!=null){
-    const switched=await activateScreenTabOnce(screenTab,!!snapshot?.runtime?.listening);
-    if(switched)streamId=await captureScreen(screenTab);
-  }
-  if(!streamId&&screenTab!=null){
-    notify('请手动点到大屏标签页，在扩展图标上点一次授权，再回来点「开始监听」。',true);
-    return;
-  }
-
+  if(screenTab==null){notify('请先连接并确认本场直播。',true);return;}
+  // 用户点击开始：先做这一次受控切屏（如果有必要），再取流。
+  // 不要在这里等很久/多次重试后再切，否则用户手势授权会过期。
+  await activateScreenTabOnce(screenTab,!!snapshot?.runtime?.listening);
+  const streamId=await captureScreen(screenTab);
+  // 侧栏取不到流时也不要提前报错：继续走 watch-live，
+  // 后台 audioStart 还有 takeCapture / getMediaStreamId 兜底与重试。
   await act('watch-live',{sessionConsent:true,consent:true,...(streamId?{streamId}:{})},'监听已启动。');
   if(snapshot?.runtime?.listening&&!snapshot?.acceptance?.productClicks)await act('enable-live',{products:true},'已自动开启语音控制。');
 });

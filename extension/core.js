@@ -305,7 +305,7 @@ export function commandHint(result){
     case 'ambiguous':return '听到多个商品或编号，已跳过。请只报名一个商品简称或编号。';
     case 'statement':return '这句话提到商品但不像操作指令，未切换。请说「换到X号」或「换到＋简称」。';
     case 'negated':return '听到否定词，本次未执行。';
-    case 'no-match':return `已听到「${result.text||''}」，没有匹配到商品。请说「换到＋简称」或「换到＋编号」。`;
+    case 'no-match':return `当前商品列表里没有这个商品（无此商品），未切换。已听到「${result.text||''}」，请说「换到＋准确名称」或「换到＋编号」。`;
     default:return '没有匹配到商品。请核对「最近商品指令」，或直接说商品简称／编号。';
   }
 }
@@ -416,10 +416,19 @@ export function canCommitPartial(cmd,products=[]){
   if(!cmd||cmd.type!=='switch'||!cmd.product)return false;
   if(!['exact','asr-alias'].includes(cmd.mode||''))return false;
   if(Number(cmd.score||0)<.97)return false;
-  if(/[0-9零〇一二两三四五六七八九十百千]+号/.test(cmd.text||''))return false;
+  const text=normalize(cmd.text||'');
+  // Numeric partials are unsafe: “换到七十” can grow into “换到七十二号”,
+  // “四号” can be a prefix of “四十七号”. Wait for final.
+  if(/[0-9零〇一二两三四五六七八九十百千]+号/.test(text))return false;
+  if(/[0-9零〇一二两三四五六七八九十百千]+$/.test(text))return false;
   const source=(products||[]).find(p=>p.id===cmd.product.id)||cmd.product;
-  const text=normalize(cmd.text||''),alias=normalize(source.mainAlias||source.name||'');
+  const alias=normalize(source.mainAlias||source.name||'');
   if(!alias||[...text].length>[...alias].length+2)return false;
+  // Two products sharing the same mainAlias (e.g. 71/72 摩卡珠涟) are ambiguous by
+  // voice; NEVER early-commit one on a partial. Final uses the same-name latest
+  // policy (or an explicit number selects the older one).
+  const shared=(products||[]).filter(p=>normalize(p.mainAlias||p.name||'')===normalize(source.mainAlias||source.name||'')).length>1;
+  if(shared)return false;
   return [...text].length<=7;
 }
 // Deterministic, local "语境纠错" for talk-track: map known ASR mishearings
@@ -489,6 +498,28 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
     if(best)hits.push(best);
   }
   hits.sort((a,b)=>b.score-a.score);
+  // Extremely weak near "hits" (e.g. accidental similarity from filler words
+  // like “这个/帮我”) must be treated as no such product. Exact/pinyin hits
+  // in long sentences remain valid even if coverage-weighted score is low.
+  if(hits.length&&hits[0].mode==='near'&&hits[0].score<.55)return {type:'none',reason:'no-match',text};
+  // A low-confidence near hit is still risky when a similar-named product is
+  // just below the accept threshold: “约回水地” matched 月光水滴 0.75 while
+  // 鸢尾水滴 (the real target) scored 0.63. Require a clear margin over the
+  // runner-up for sub-0.9 matches; otherwise wait for the correct final.
+  if(hits.length===1&&hits[0].score<.9&&hits[0].mode==='near'){
+    const top=hits[0];let runner=null;
+    for(const p of products||[]){
+      if(!p?.id||p.id===top.product.id)continue;
+      for(const label of new Set(productMatchLabels(p).map(normalize).filter(item=>item.length>=2))){
+        const r=bestLabelMatch(text,label);
+        const base=r.mode==='exact'?1:r.mode==='pinyin'?.97:r.score;
+        const coverage=Math.min(1,[...label].length/Math.max(1,[...text].length));
+        const score=base*(0.3+0.7*coverage);
+        if(!runner||score>runner.score)runner={product:p,score,label};
+      }
+    }
+    if(runner&&top.score-runner.score<.15)return {type:'none',reason:'ambiguous',text,candidates:[top,runner]};
+  }
   if(!hits.length&&[...text].length<=8){
     // ASR often drops the first syllable of a 4-character product name. First try
     // an exact suffix (e.g. 次金环 -> 蕾丝金环) or a pinyin prefix (钻向 -> 钻镶),
@@ -533,15 +564,16 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
         else if(!runner||score>runner.score)runner={product:p,score};
       }
     }
-    if(best&&best.score>=0.52&&(!runner||best.score-runner.score>=0.04)){
+    if(best&&best.score>=0.68&&(!runner||best.score-runner.score>=0.08)){
       const{id,seq,name}=best.product;
       if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:best.score,mode:'nearest'};
     }
     return {type:'none',reason:mentioned?'statement':'no-match',text};
   }
   if(!hits.length)return {type:'none',reason:mentioned?'statement':'no-match',text};
-  if(hits.length>1&&hits[0].score-hits[1].score<.05){
-    const tied=hits.filter(hit=>hits[0].score-hit.score<.05);
+  const ambiguityMargin=hits[0].mode==='near'&&hits[0].score<.9?.15:.05;
+  if(hits.length>1&&hits[0].score-hits[1].score<ambiguityMargin){
+    const tied=hits.filter(hit=>hits[0].score-hit.score<ambiguityMargin);
     const names=new Set(tied.map(hit=>normalize(hit.product.mainAlias||hit.product.name)));
     if(names.size===1){
       const pick=tied.slice().sort((a,b)=>(b.product.seq||0)-(a.product.seq||0))[0];
@@ -550,8 +582,9 @@ export function matchProductText(raw,products,{partial=false,allowStatement=fals
     }
     // Near-identical phonetic candidates (e.g. 蕾丝金环 / 拉丝金环) with an exact
     // score tie: use the earlier product as the benign default; explicit numbers
-    // still override. This avoids a dead-end "ambiguous" on a clear utterance.
-    if(hits[0].score-hits[1].score<1e-9){
+    // still override. Only for high-confidence hits; a low-confidence 0.75 tie
+    // must NOT pick a random “near” product (月光水滴 vs 鸢尾水滴).
+    if((hits[0].score>=.9||hits[0].mode!=='near')&&hits[0].score-hits[1].score<1e-9){
       const pick=tied.slice().sort((a,b)=>(a.product.seq||0)-(b.product.seq||0))[0];
       const {id,seq,name}=pick.product;
       if(id&&Number.isInteger(seq)&&seq>0&&name)return {type:'switch',product:{id,seq,name},text,score:pick.score,mode:pick.mode};
@@ -641,7 +674,7 @@ export function aggregateAnalytics(events,bucket='day'){
 export function analyticsCsv(events){
   const summary=summarizeAnalytics(events);
   const hot=classifyHotProducts(summary);
-  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,商品点击人数,商品曝光人数,支付金额,支付人数,售出,库存,曝光-点击率,点击-支付率,退款金额,退款率,加购,热度分,判定,首次时间,最近时间'];
+  const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,商品点击人数,商品曝光人数,支付金额,支付人数,售出,库存,曝光-点击率,点击-支付率,退款金额,退款率,加购,活跃分,判定,首次时间,最近时间'];
   for(const p of hot.products){
     const m=p.platform||{};
     lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,m.click??'',m.exposure??'',m.amount??'',m.payPeople??'',m.sold??'',m.stock??'',m.clickRate??'',m.payRate??'',m.refund??'',m.refundRate??'',m.addCart??'',p.hotScore.toFixed(1),p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
@@ -654,15 +687,15 @@ export function analyticsCsv(events){
 // potential) so the rule stays meaningful as the product list grows.
 export function classifyHotProducts(summary){
   const rows=(summary?.products||[]).map(p=>{
-    const hasPlatform=Object.keys(p.platform||{}).length>0;
+    const hasPlatform=Object.values(p.platform||{}).some(v=>Number.isFinite(Number(v)));
     const score=(p.explainCount||0)+(p.explainDurationMs||0)/60000*1.2+(p.cardClicks||0)*0.1+(p.switches||0)*0.5+(hasPlatform?((p.platform.click||0)*0.001+(p.platform.amount||0)*0.1+(p.platform.orders||0)*0.5):0);
-    return {...p,platform:p.platform||{},hotScore:Math.round(score*100)/100,level:''};
+    return {...p,platform:p.platform||{},hotScore:Math.round(score*100)/100,level:'',levelReason:hasPlatform?'':'缺少平台成交数据，暂不判定'};
   }).sort((a,b)=>b.hotScore-a.hotScore);
-  const hotN=Math.max(1,Math.round(rows.length*0.2)),potN=Math.max(1,Math.round(rows.length*0.3));
-  rows.forEach((p,i)=>{
-    if(i<hotN)p.level='hot';
-    else if(i<hotN+potN&&rows.length>1)p.level='potential';
-  });
+  // No platform metrics = no sales evidence. Never show “爆款” from activity alone.
+  const eligible=rows.filter(p=>!p.levelReason);
+  if(!eligible.length)return {products:rows,totals:summary?.totals||{},count:summary?.count||0};
+  const hotN=Math.max(1,Math.round(eligible.length*0.2)),potN=Math.max(1,Math.round(eligible.length*0.3));
+  eligible.forEach((p,i)=>{if(i<hotN)p.level='hot';else if(i<hotN+potN&&eligible.length>1)p.level='potential';});
   return {products:rows,totals:summary?.totals||{},count:summary?.count||0};
 }
 export class Clock{
