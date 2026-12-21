@@ -96,3 +96,9 @@
 ### v1.3.6 教训
 - “要唤起两次”不是识别不到，而是 **早期 partial 和 final 对同一商品各触发一次 switchTo**；当前任务既不在 q.current（switch 中为 null）也不在 pendingSwitch（pump 已取走），于是 final 再次 generation++ 撤掉在途点击。去重必须看 **activeTask**，不能只看 current/pending。
 - 竞态问题要把状态机全量看清楚：`pending → active → current` 三段都要纳入去重判断。
+
+### v1.3.7 教训
+- 只在调用方去重还不够：把 `switchTo` 本身做成**同商品在途幂等**，并把 `isActiveProductSwitch` 单测，才不会未来别的入口又 generation++ 取消点击。
+- 用户看到的是“拥挤”：给 `#comments-row` 明确 margin/padding/分隔线，而不是解释功能；用 400×900 截图复核。
+- Talk-Track 不是越长越专业：一句主推句只留一个可视细节 + 一个结果；“精致/高级感”等抽象词是欠账，不是卖点。
+- 行业学习只取方法（细节可视化、结构/工艺、戴上后的状态），不能把“天然/功效/风水寓意”等外部说法当本商品事实。

@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,triggerRank,commandHint,canCommitPartial,buildTalkTrackBrief,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,triggerRank,commandHint,canCommitPartial,buildTalkTrackBrief,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts,isActiveProductSwitch} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
@@ -614,7 +614,7 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
   // The same product can be hit twice in one utterance (early partial + final).
   // If its switch is ALREADY RUNNING, a second switchTo would bump q.generation,
   // cancel the in-flight click and start over — the “要唤起两次才有反应” bug.
-  const activeSame=q.activeKind==='switch'&&q.activeTask?.product?.id===cmd.product.id&&q.activeTask?.product?.seq===cmd.product.seq;
+  const activeSame=isActiveProductSwitch(q,cmd.product);
   if((q.current?.id===cmd.product.id&&q.current.seq===cmd.product.seq)||(q.pendingSwitch?.id===cmd.product.id&&q.pendingSwitch.seq===cmd.product.seq)||activeSame){
     r.lastCommand.hint=`${cmd.product.seq}号已在处理中，未重复切换。`;
     return;

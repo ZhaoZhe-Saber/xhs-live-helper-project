@@ -120,3 +120,9 @@
 
 - 重复唤起两次的竞态：日志 `换到森林` fast：true 22ms 命中27；约3秒后 final `换到森林碎管我给大家稍微讲一下` 也命中27。不是ASR重复，也不是前面超时；是在途 switch 期间 q.current=null、q.pendingSwitch 已取走，最后命中未被去重，再次 switchTo→generation++取消在途任务并重启。修：TaskQueue.activeTask；语音判断 activeKind=switch 且 activeTask.product id/seq 相同即“已在处理中，未重复切换”。新增单元测试。
 - 自动评论默认开启、过期文案残留修复、串行队列与忙碌跳过见 v1.3.5。
+
+## v1.3.7（2026-12-21 深夜）
+
+- 用户指出两块控制拥挤：为 #comments-row 增加 margin-top/padding-top 10px 与细分隔线；400x900 截图复核通过。
+- “要一次稳稳命中”：v1.3.6 在 background 语音路径检查 activeTask；本次进一步让 TaskQueue.switchTo 对同一商品 active/pending 幂等（不 generation++）；导出 isActiveProductSwitch，单测验证重复 switchTo 不取消在途任务。partial+final 不再二次取消。
+- Talk-Track 第三轮：默认一句主推（不编号），行业方法采集（抖音珠宝好内容手册、服装优质四步、饰品卖状态）→ 单句浓缩；27号一句演练。

@@ -723,11 +723,20 @@ export class Clock{
 }
 // Cancellation never steals a held lock. Emergency stop invalidates the epoch;
 // the running task unwinds before another is permitted to acquire it.
+export function isActiveProductSwitch(q,p){
+  return Boolean(q&&p&&q.activeKind==='switch'&&q.activeTask?.product?.id===p.id&&q.activeTask?.product?.seq===p.seq);
+}
 export class TaskQueue{
   constructor(){this.generation=0;this.stopEpoch=0;this.activeKind=null;this.busy=false;this.pendingSwitch=null;this.pendingLottery=null;this.current=null;this.paused=false;this.running=false;this.activeTask=null;}
   start(){if(this.busy)throw Error('上一次操作正在停止，请稍后。');this.generation++;this.running=true;this.paused=false;}
   stop(){this.stopEpoch++;this.generation++;this.running=false;this.current=null;this.pendingSwitch=null;this.pendingLottery=null;}
-  switchTo(p){if(!this.running)return;this.pendingSwitch=p;this.current=null;this.generation++;}
+  switchTo(p){
+    if(!this.running)return;
+    // Idempotent for the same product: an early partial and its final, or any
+    // duplicate caller, must not generation++ and cancel the in-flight click.
+    if(isActiveProductSwitch(this,p)||(this.pendingSwitch?.id===p?.id&&this.pendingSwitch?.seq===p?.seq))return;
+    this.pendingSwitch=p;this.current=null;this.generation++;
+  }
   lottery(job){if(!this.running)return false;if(this.pendingLottery)return false;this.pendingLottery=job;return true;}
   async pump(run){if(this.busy||!this.running)return;let task;
     if(this.pendingLottery){task={kind:'lottery',job:this.pendingLottery};this.pendingLottery=null;}
