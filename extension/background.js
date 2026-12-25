@@ -57,6 +57,9 @@ async function init(){
       if(!modelReady){r.listening=false;r.audioPhase=null;r.model={state:'待检查'};}
     }
     recoverLedger(state.ledger);
+    // Trim old oversized archives from v1.3.8 (30 sessions × 200 transcripts).
+    if(Array.isArray(state.archives)&&state.archives.length>ARCHIVE_LIMIT)state.archives=state.archives.slice(-ARCHIVE_LIMIT);
+    for(const a of state.archives||[])if(Array.isArray(a.transcripts)&&a.transcripts.length>ARCHIVE_TRANSCRIPT_LIMIT)a.transcripts=a.transcripts.slice(-ARCHIVE_TRANSCRIPT_LIMIT);
     const r=state.runtime;
     if(saved?.enabled&&r.session){
       q.start();
@@ -111,15 +114,33 @@ function recordExplainEnd(product){
   const open=state.analytics.findLast(e=>e.type==='explain-start'&&e.id===product.id&&!e.closed);
   if(open){open.closed=true;recordAnalytics({type:'explain-end',id:product.id,seq:product.seq,name:product.name,startedAt:open.at,durationMs:Date.now()-open.at});}
 }
+function autoInsights(summary){
+  const rows=(summary.products||[]).filter(p=>Number.isInteger(p.seq));
+  const totals=summary.totals||{},lines=[];
+  const platform=rows.filter(p=>p.platform&&Object.keys(p.platform).length>0).length;
+  lines.push(`平台SKU指标覆盖 ${platform}/${rows.length} 个商品`+(platform?'。':'；当前只能看讲解、弹卡、语音活跃度，不能判定成交/爆款。'));
+  if(rows.length){
+    const dur=[...rows].sort((a,b)=>(b.explainDurationMs||0)-(a.explainDurationMs||0))[0];
+    const share=totals.explainDurationMs?Math.round((dur.explainDurationMs||0)/totals.explainDurationMs*100):0;
+    lines.push(`讲解时长第一：${dur.seq}号，${((dur.explainDurationMs||0)/60000).toFixed(1)}分钟，占本场${share}%。`);
+    const cards=[...rows].sort((a,b)=>(b.cardClicks||0)-(a.cardClicks||0))[0];
+    lines.push(`弹卡最多：${cards.seq}号，${cards.cardClicks||0}次；讲解次数最多：${[...rows].sort((a,b)=>(b.explainCount||0)-(a.explainCount||0))[0].seq}号。`);
+    const dense=rows.filter(p=>(p.explainDurationMs||0)>=60000).map(p=>({...p,cpm:(p.cardClicks||0)/Math.max(1,(p.explainDurationMs||0)/60000)})).sort((a,b)=>b.cpm-a.cpm)[0];
+    if(dense)lines.push(`弹卡节奏最密：${dense.seq}号，约${dense.cpm.toFixed(1)}次/分钟讲解（只提醒节奏，不等于成交转化）。`);
+  }
+  if(!rows.length)lines.push('本场尚无足够事件，暂不做判断。');
+  return lines;
+}
 // Auto-archive one compact summary per live session when that session ends/reconfirms.
-// Local-only, capped at 30; no raw platform payload, no new permission.
+// Local-only, capped at 12 sessions × 30 transcripts to keep storage small.
+const ARCHIVE_LIMIT=12,ARCHIVE_TRANSCRIPT_LIMIT=30;
 function archiveSession(session){
   if(!session?.id)return;
   const events=(state.analytics||[]).filter(e=>e.session===session.id);
   if(!events.length)return;
   const summary=summarizeAnalytics(events),ats=events.map(e=>Number(e.at)).filter(Number.isFinite);
-  const rec={id:session.id,room:session.room||'',startLabel:session.startLabel||'',startedAt:ats.length?Math.min(...ats):null,archivedAt:Date.now(),count:summary.count,totals:summary.totals,products:summary.products,transcripts:(state.runtime?.voiceFinals||[]).slice(-200).map(x=>({at:x.at,text:x.text}))};
-  state.archives=[...(state.archives||[]).filter(x=>x.id!==rec.id),rec].sort((a,b)=>(a.startedAt||0)-(b.startedAt||0)).slice(-30);
+  const rec={id:session.id,room:session.room||'',startLabel:session.startLabel||'',startedAt:ats.length?Math.min(...ats):null,archivedAt:Date.now(),count:summary.count,totals:summary.totals,products:summary.products,transcripts:(state.runtime?.voiceFinals||[]).slice(-ARCHIVE_TRANSCRIPT_LIMIT).map(x=>({at:x.at,text:x.text})),insights:autoInsights(summary)};
+  state.archives=[...(state.archives||[]).filter(x=>x.id!==rec.id),rec].sort((a,b)=>(a.startedAt||0)-(b.startedAt||0)).slice(-ARCHIVE_LIMIT);
   void save();
 }
 async function message(tab,m){if(tab==null)return null;try{return await chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0});}catch{return null;}}
@@ -485,17 +506,28 @@ async function adoptManualExplain(){
   void probePlatform(true);
   void log(`检测到讲解${p.seq}号，20秒后开始弹卡循环。`);
 }
+async function screenTabIdsForRoom(){
+  const room=state?.runtime?.session?.room||null;
+  const tabs=await chrome.tabs.query({}).catch(()=>[]);
+  return tabs.filter(t=>{try{const u=new URL(t.url||'');if(u.origin!=='https://ark.xiaohongshu.com'||u.pathname!=='/iframe/live_screen/operation')return false;return !room||u.searchParams.get('roomId')===room;}catch{return false;}}).map(t=>t.id);
+}
 async function probePlatform(force=false){
   if(platformProbePending||!state?.runtime?.enabled||!state.runtime.session)return;
   if(!force&&Date.now()-platformProbeAt<60000)return;
   platformProbePending=true;platformProbeAt=Date.now();
   try{
-    for(const tab of [state.runtime.controlTab,state.runtime.screenTab]){
-      if(tab==null)continue;
+    // 商品/流量 may be two tabs. Probe control + EVERY same-room screen tab
+    // (attaching content if needed) so the one showing SKU metrics is found,
+    // regardless of which tab happens to be active or tracked for audio.
+    const ids=[...new Set([state.runtime.controlTab,...(await screenTabIdsForRoom())].filter(id=>id!=null))];
+    let skuCount=0;const debugs=[];
+    for(const tab of ids){
+      await attach(tab).catch(()=>{});
       const res=await message(tab,{type:'data-probe'});
       if(!res?.ok)continue;
-      storePlatformProbe(res);
+      storePlatformProbe(res);skuCount+=res.bySku?.length||0;if(res.debug)debugs.push({tab,...res.debug});
     }
+    state.runtime.platformProbe={at:Date.now(),tabs:ids.length,bySku:skuCount,debugs:debugs.slice(0,6)};
   }catch{}finally{platformProbePending=false;}
 }
 function storePlatformProbe(res){
@@ -774,6 +806,7 @@ function diagnosticText(payload){
     `手动修正(最近${(payload.manualOverrides||[]).length}): ${(payload.manualOverrides||[]).slice(-5).map(x=>`${x.from??'无'}→${x.to}号 未命中${x.misses?.length||0} 尝试${x.attempts?.length||0}${x.attempts?.length?' 最后:'+(x.attempts.at(-1).raw||'') : ''}`).join(' | ')||'无'}`,
     `手动修正详情(最近2): ${(payload.manualOverrides||[]).slice(-2).map(x=>`${x.from??'无'}→${x.to}号 尝试:${(x.attempts||[]).map(a=>a.raw).join(' / ')||'无'} 终稿:${(x.finals||[]).slice(-6).map(f=>f.text||'<空>').join(' | ')||'无'}`).join(' || ')||'无'}`,
     `商品总数: ${payload.products.length}（完整清单保留在 payload.products；文本仅列相关商品）`,
+    `平台数据探测: ${payload.platformProbe?JSON.stringify(payload.platformProbe).slice(0,900):'尚未探测'}`,
     `相关商品: ${relevant}`,
     `最近识别: ${JSON.stringify(payload.recognition)}`,
     `最近命令: ${JSON.stringify(payload.lastCommand)}`,
@@ -991,7 +1024,7 @@ async function dispatchAction(m){await init();switch(m.type){
       live:{control:r.control?.live,screen:r.screen?.live,controlStart:r.control?.startLabel,screenStart:r.screen?.startLabel},
       products:(r.products||[]).map(p=>({seq:p.seq,id:p.id,name:p.name,mainAlias:p.mainAlias,aliases:p.aliases,aliasNeedsReview:p.aliasNeedsReview})),
       recognition:r.recognition,lastCommand:r.lastCommand,lastProductClick:r.lastProductClick,
-      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),voiceNearMisses:(r.voiceNearMisses||[]).slice(-10),voiceFinals:(r.voiceFinals||[]).slice(-50),voiceAttempts:(r.voiceAttempts||[]).slice(-40),manualOverrides:(r.manualOverrides||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3)
+      voiceDiagnostics:(r.voiceDiagnostics||[]).slice(-20),voiceHits:(r.voiceHits||[]).slice(-20),voiceMisses:(r.voiceMisses||[]).slice(-20),voiceNearMisses:(r.voiceNearMisses||[]).slice(-10),voiceFinals:(r.voiceFinals||[]).slice(-50),voiceAttempts:(r.voiceAttempts||[]).slice(-40),manualOverrides:(r.manualOverrides||[]).slice(-20),ledger,logs:(state.logs||[]).slice(0,20),next:nextSlots(state.rules).slice(0,3),platformProbe:r.platformProbe||null
     };
     return {text:diagnosticText(payload),payload};
   }
@@ -1001,11 +1034,13 @@ async function dispatchAction(m){await init();switch(m.type){
     return {exportedAt:new Date().toISOString(),mode:r.liveWrites?.products||r.liveWrites?.lottery?'本场自动操作':'试运行',logs:state.logs,ledger,next:nextSlots(state.rules),live:{control:r.control?.live,screen:r.screen?.live},products:r.productRead,listen:{active:r.listening,phase:r.audioPhase},audio:r.audioStats,recognition:r.recognition,voiceDiagnostics:r.voiceDiagnostics||[],lastCommand:r.lastCommand&&{type:r.lastCommand.type,at:r.lastCommand.at},lastProductClick:r.lastProductClick,model:r.model,automation:{products:!!r.liveWrites?.products,lottery:!!r.liveWrites?.lottery}};
   }
   case 'data-probe':{
-    const tab=await pickTab('control');
-    const res=await message(tab,{type:'data-probe'});
-    if(!res?.ok)throw Error('数据探测失败，请确认中控页面已打开。');
-    storePlatformProbe(res);
-    return {ok:true,at:res.at,rows:res.rows,bySku:res.bySku};
+    const ids=[...new Set([state.runtime.controlTab,...(await screenTabIdsForRoom())].filter(id=>id!=null))];
+    if(!ids.length)throw Error('数据探测失败：未找到中控或同场大屏标签。');
+    const rows=[],bySku=[],debugs=[];
+    for(const tab of ids){await attach(tab).catch(()=>{});const res=await message(tab,{type:'data-probe'});if(!res?.ok){debugs.push({tab,error:res?.message||'页面无响应'});continue;}storePlatformProbe(res);rows.push(...(res.rows||[]));bySku.push(...(res.bySku||[]));if(res.debug)debugs.push({tab,...res.debug});}
+    if(!rows.length&&!bySku.length&&!debugs.length)throw Error('数据探测失败：中控/大屏均无响应。');
+    state.runtime.platformProbe={at:Date.now(),tabs:ids.length,rows:rows.length,bySku:bySku.length,debugs};
+    return {ok:true,at:Date.now(),rows,bySku,debugs};
   }
   case 'analytics':{
     const events=state.analytics||[];
@@ -1020,7 +1055,7 @@ async function dispatchAction(m){await init();switch(m.type){
       fields.set(p,set);
     }
     const networkFields=[...fields.entries()].slice(0,30).map(([url,keys])=>({url,keys:[...keys].slice(0,20)}));
-    return {ok:true,count:events.length,archives:state.archives||[],summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
+    return {ok:true,count:events.length,archives:state.archives||[],insights:autoInsights(current.products?.length?current:summarizeAnalytics(events)),summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}

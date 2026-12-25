@@ -134,3 +134,9 @@
 - 解耦：auto comments 不再需要 enabled/start；q busy 时 retry 20×1.5s；content actionChain 串行 execute/lottery-direct/send-comment，语音等待不取消。
 - 抽奖必填项：lotteryRequiredProblems 输出字段名，lotterySnapshot/ reason 与 prepare快速返回；日志“抽奖抽屉必填项未填：…”。
 - 自动归档：shutdown archiveSession → state.archives 最近30场 summary/products/transcripts，analytics 页历史场次 + 下载 JSON。
+
+## v1.3.9（2026-12-25 晚）
+
+- 用户反馈蕾丝金环(45)/钻镶十字(72)没识别。存储原话：`语音未命中：换到蕾丝精粉给你们去搭一下啊 → no-match`；matchProductText(蕾丝精粉)本身 near .825，但前缀重试阈值 .88 拒绝。修：阈值 .80 + 加 ASR别名 蕾丝精粉/金粉等 + 钻镶十字变体（钻石十字/钻向十字/装钻十字…），测试覆盖。
+- 用户反馈归档太占本地内存：v1.3.8 归档30场×200transcripts；改 12场×30transcripts，init 自动裁旧，另加 autoInsights 自动复盘（覆盖/时长/弹卡/节奏），analytics 新增自动复盘区。
+- 数据探测仍未取到 SKU：CSV56商品平台列全空。修：probePlatform 改为 control + 所有同房间 screen tabs；probeWithSkuTab 的已有bySku必须含具体平台指标；tab查找加覆盖 class/top<320 文本兜底；parseScreenProductTable 扫 docs() 含iframe；data-probe 返回 debug，runtime.platformProbe 进诊断。未真实页面复验，待下一轮诊断。

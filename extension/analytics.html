@@ -21,6 +21,11 @@
   <section class="cards" id="cards"></section>
 
   <section class="panel">
+    <div class="panel-head"><h2>自动复盘（仅基于已有数据）</h2><span id="insights-note">不夸大、不补造指标</span></div>
+    <div id="insights"></div>
+  </section>
+
+  <section class="panel">
     <div class="panel-head"><h2>本场商品</h2><span id="session-note">未确认场次</span></div>
     <div class="table-wrap">
       <table>
@@ -34,7 +39,7 @@
 
   <section class="panel">
     <div class="panel-head"><h2>历史场次（自动归档）</h2><span id="archive-count">暂无</span></div>
-    <p class="hint">每场结束或重新确认时自动保存一份摘要（最近30场，仅本机，不上传云端）；包含讲解/弹卡/语音/平台指标和最近200条话术记录，可逐场下载 JSON。</p>
+    <p class="hint">每场结束或重新确认时自动保存一份轻量摘要（最近12场，仅本机，不上传云端）；含讲解/弹卡/语音/平台指标及最近30条话术记录，可逐场下载 JSON。旧版大归档会自动裁剪。</p>
     <div id="archives"></div>
     <p class="empty" id="archives-empty" hidden>还没有历史场次。场次结束或重新确认后自动归档。</p>
   </section>

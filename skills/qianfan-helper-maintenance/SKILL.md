@@ -106,8 +106,12 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.8）
+## 7. 当前交接状态（截至 v1.3.9）
 
+- **v1.3.9 数据探测全大屏 + 诊断**：`probePlatform()`/`data-probe` 不再只查 control+screenTab，而是 control + **所有同房间 screen tabs**（自动 attach content），因此商品/流量双大屏下能读到 SKU 表。`probeWithSkuTab` 只在已有 exposure/click/amount/payPeople/sold 才算有平台数据；否则点页面「商品」tab（含未命名 class 的兜底 leaf 文本查找，top<320）；parseScreenProductTable 扫描 `docs()` 含iframe。data-probe 返回 `debug`（tab 候选数、是否点击、tables、bySku），写入 runtime.platformProbe 并进诊断文本。
+- **v1.3.9 归档瘦身**：30场/200transcripts → **12场/30 transcripts**；init 时自动裁掉旧大归档。`autoInsights` 自动生成本场复盘（指标覆盖、讲解时长第一、弹卡最多、弹卡节奏）；analytics 页新增“自动复盘”和带 insights 的归档 JSON。
+- **v1.3.9 语音补漏**：`蕾丝金环` ASR别名加 `蕾丝精粉/蕾丝金粉/雷丝…`；`钻镶十字` 加 `钻石十字/钻向十字/装钻十字…`；前缀重试阈值 .88→.80（仅4/6/8前缀，fuzzy主match也失败且强触发才走）；测试 `换到蕾丝精粉给你们去搭一下啊`→45号，`换到钻石十字…`→72号。
+- **v1.3.9 Talk-Track 再升级**：一句里同时给“镜头证据 + 生活状态”；行业手册强调特写/远近景/真实对比，只借方法不造事实；不抄夸张套话，不承诺肤色/功效/材质。
 - **v1.3.8 根治“抽奖 160–200 秒后 skipped”+语音迟滞：隐藏标签页定时器节流**。四小时直播台账：19:00 elapsed 169.9s、20:00 200.6s、22:00 160.5s，均 >90s deadline；21:00 missed-waiting-lock。根因高度符合 Chrome hidden-tab intensive throttling（隐藏 5min 后主线程 setTimeout 可滞后 1min）：content 的 `waitForLotteryPanel(12s)/prepare(9s)` 每次 `sleep(150/120/250ms)` 被串成分钟级等待 → 超过 90s → 内容最终返回“超时”。修：content `sleep` 改用 **Dedicated Worker 定时器**（`timer-worker.js`，Chrome 豁免 hidden-tab 节流；web_accessible_resources 已加，失败回退原 setTimeout）；所有 switch/card/lottery 的等待一并受益。另在 `task.kind lottery` 的等待锁门槛 5s→30s，减少 `missed-waiting-lock`。
 - **v1.3.8 双大屏（商品/流量）**：`pickTab('screen')` 与 sidepanel `resolveScreenTabId` 改为**优先当前激活的 screen tab**，再 hint，再第一个；`verify` 会把 runtime.screenTab 改成实际确认的那个 tab. 避免绑到旧/另一个大屏导致数据探测/音频看起来为空；新增浏览器测试：两个同房间 screen tab，激活哪个就绑哪个，切回能恢复。
 - **v1.3.8 语音/抽奖/自动评论解耦**：Auto comments 不再依赖 `enabled/listening`，也不调用 `start()`；只依赖已确认会话+live gate；toggle 只要求 session。comment 在 q.busy/pageLock 时 **retry（20×1.5s）而非丢弃**。content 新增 `actionChain`，execute/lottery-direct/send-comment 共用 DOM mutation 串行队列：语音在评论中会**等待而不是取消**；背景侧仍让语音/抽奖优先。自动评论 2/3 分钟 alarm 自身仍串行。

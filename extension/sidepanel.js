@@ -319,9 +319,10 @@ $('copy-dataprobe').addEventListener('click',async event=>{
   event.preventDefault();event.stopPropagation();
   try{
     const data=await call('data-probe');
-    const rows=data.rows||[];
-    await copyText(['千帆中控数据探测','时间: '+new Date(data.at).toISOString(),`共 ${rows.length} 条`,...rows.map((r,i)=>`${i+1}. ${r.text} <${r.tag}>`)].join('\n'));
-    notify(`数据探测完成，共 ${rows.length} 条，已复制。请发回我核对其中的指标。`);
+    const rows=data.rows||[],bySku=data.bySku||[];
+    const skuLines=bySku.map(x=>`${x.seq??'?'}号 ${x.name||''} ${JSON.stringify(x.metrics||{})}`);
+    await copyText(['千帆中控数据探测（控制页 + 所有同场大屏）','时间: '+new Date(data.at).toISOString(),`SKU数据 ${bySku.length} 条`,...skuLines,...rows.slice(0,120).map((r,i)=>`${i+1}. ${r.text} <${r.tag}>`),`debug: ${JSON.stringify(data.debugs||[]).slice(0,1200)}`].join('\n'));
+    notify(`数据探测完成：SKU ${bySku.length} 条，页面文本 ${rows.length} 条，已复制。`);
   }catch(error){notify(error.message,true);}
 });
 $('copy-analytics').addEventListener('click',async event=>{

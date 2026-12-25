@@ -109,3 +109,10 @@
 - “解耦”不是跳过：comments 不应依赖 enabled/listening，也不应在 q.busy 时永久丢；应 retry + 串行 DOM 队列；语音应等待而非取消。
 - 必填项报错必须带**字段名**，不是“按钮禁用”。`lotteryRequiredProblems` 从 aria-label/placeholder/label/scoped form item 取名字。
 - 存档要小：每场只存 summary+products+最近 transcripts，30场上限；不存原始平台报文。场次结束/重确认时`archiveSession`自动写。
+
+### v1.3.9 教训
+- 双大屏下“激活哪个绑哪个”还不够（实际用户常停在中控）；**数据探测必须查全所有同房间大屏**，不能只信 runtime.screenTab。
+- `probeWithSkuTab` 的“已有 bySku”若指空 metrics 会阻断切商品 tab；必须看**具体平台指标字段**再决定是否切。
+- 商品表可能在 iframe/自定义 class；解析要扫 `docs()`，tab 查找需要带几何限制的文本兜底，并加 debug 字段，否则“空白”看不出原因。
+- 归档不是越多越好：30×200 transcripts 是内存负担；压到12×30并自动裁剪，复盘 insight 比原文更有用。
+- ASR别名只在前缀重试失败时生效（direct alias）；蕾丝精粉 .825<.88 被拒 → 阈值 .80并加入别名；命中率靠“别名+阈值+不稀释焦点”组合，不能只靠单个阈值。
