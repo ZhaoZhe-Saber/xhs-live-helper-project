@@ -162,3 +162,7 @@
 - 最新台账 20:00 skipped elapsed 86893ms (<90s deadline) → 不是 deadline 而是 arm TTL：background lottery ttl 60000，content clamp Math.min(60000)。修正为 120000（两边），让 90s deadline 真正可用。21:00 success 4.636s，19:00 uncertain 17.5s 属 v1.3.10 自动模板上线前的 record。
 - 新 ambiguous：换道十零碎光 27/116/61 → 给森林碎光锁加 ASR变体（十零碎光/十零碎光锁/石零碎光/石零碎光锁/森林碎管/森林碎瓜/森林碎花），测试命中27 asr-alias。
 - 回归 136 unit /45 browser pass。
+
+## v1.3.14（2026-12-25 深夜）
+
+- 用户反馈「商品简称」极少用。保留全部能力（#more、搜索、过滤、测试、手动修改）但降低UI比重：从主流程中部移到「最近操作」之后；摘要文案由「商品简称/自动提取，可手动修改」缩成「商品简称设置」；#more 去卡片背景/边框，只留细分隔线、较小字号/淡色；展开后功能不变。400x900 截图已复核，136 unit/45 browser pass。

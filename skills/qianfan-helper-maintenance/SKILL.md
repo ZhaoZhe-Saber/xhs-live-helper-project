@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.13）
+## 7. 当前交接状态（截至 v1.3.14）
 
+- **v1.3.14 商品简称降权（不删能力）**：`#more` 从主流程中部移到「最近操作」之后；summary 从「商品简称/自动提取，可手动修改」减成「商品简称设置」；`#more` 去卡片/背景/边框，只留细线/小字号/淡色。搜索、只看未设简称、逐商品别名编辑、文字匹配测试、保存全部保留。400x900 复核，136/45 测试通过。
 - **v1.3.13 抽奖授权窗口对齐**：最新台账 20:00 `skipped` 但 `elapsedMs=86893` <90s deadline，说明不是 deadline 过期而是 **arm TTL 60s 到期**：background 对 lottery `ttl:60000` 且 content 的 arm 上限也 `min(60000)` → `valid()` 60s 后 false，86.9s 被报“状态变化或已超过时限”。已将 lottery arm ttl 60s→120s，content 上限 60s→120s，使 `deadline=entry.at+90s` 真正可用。
 - **v1.3.13 ASR别名**：最新日志 `换道十零碎光 → ambiguous(27/116/61)`；给 27号 森林碎光锁 加 ASR 变体 `十零碎光/十零碎光锁/石零碎光/石零碎光锁/森林碎管/森林碎瓜/森林碎花`，测试稳定选27；`蕾丝精华` 已上版修。
 - **v1.3.12 话术简报面向所有已监听商品**：`voiceFinals` 每条记录 `productId/seq`（按当时当前商品归属），内存保留最近300条；`talk-track` 不再只取当前商品，汇总本场 `explain-start/end/card/switch/manual-override` + voiceHits(current since) + manualOverrides + voiceFinals 的全部商品；按最近活动排序，每品用本商品 transcript（productId，或回退 explain 时间窗），生成 briefs；新增 `buildMultiTalkTrackBrief` 输出一份多商品简报（逐个商品，保事实/不编造/每品一条单句），侧栏「复制话术简报」缓存用 `allPrompt`。按钮标题/提示更新为本场所有商品。浏览器/单元测试全过。

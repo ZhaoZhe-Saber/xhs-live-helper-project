@@ -280,3 +280,9 @@ html{overflow-x:hidden}
 .analytics-list{padding:2px 0}
 .analytics-row{padding:4px 0;font-size:10.5px;color:#b9bac0;border-bottom:1px solid #202024;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .analytics-row:last-child{border-bottom:0}
+
+/* Low-frequency product alias settings: keep capability, lower UI weight. */
+#more{margin:6px 0 0;padding:2px 2px 4px;background:transparent;border:0;border-top:1px solid var(--line-soft);border-radius:0}
+#more>summary{padding:6px 0;font-size:10.5px;color:var(--faint);letter-spacing:.01em}
+#more>summary:after{font-size:13px;opacity:.65}
+#more .more-body{padding:2px 0 10px}
