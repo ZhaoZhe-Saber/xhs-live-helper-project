@@ -647,6 +647,27 @@ export const nextSlots=(rules,now=Date.now())=>occurrences(rules,now,now+8*86400
 // Second-stage analytics: fold the append-only event stream into a per-product
 // summary and totals. explain-end events already carry durationMs from
 // background pairing, so aggregation stays O(n) and side-effect free.
+export function applyPlatformTotals(summary,totals={}){
+  if(!totals||!Object.keys(totals).length)return summary;
+  return {...summary,products:(summary.products||[]).map(p=>{const t=totals[p.id];if(!t)return p;const m={...(p.platform||{})};for(const k of ['click','exposure','payPeople','amount'])if(t[k]!=null)m[k]=t[k];return {...p,platform:m};})};
+}
+// Cross-session cumulative platform counters. A session's counter is reset on a
+// new session, but we only add increases over the max seen in that session, so
+// numbers that fluctuate (or a filter that changes) never subtract or double.
+export function mergePlatformCumulative(totals={},sessionState=null,bySku=[],sessionId=null){
+  const nextTotals={...(totals||{})};
+  let st=sessionState&&sessionState.id===sessionId?{id:sessionId,byId:{...(sessionState.byId||{})}}:{id:sessionId,byId:{}};
+  if(sessionId==null)return {totals:nextTotals,session:st};
+  for(const item of bySku||[]){
+    if(!item?.id)continue;const m=item.metrics||{},prev=st.byId[item.id]||{},cur={...prev},tot={...(nextTotals[item.id]||{})};
+    for(const k of ['click','exposure','payPeople','amount']){
+      const n=Number(m[k]);if(!Number.isFinite(n))continue;const p=Number(prev[k]||0);
+      if(n>p){tot[k]=Number(tot[k]||0)+(n-p);cur[k]=n;}else cur[k]=p;
+    }
+    st.byId[item.id]=cur;nextTotals[item.id]=tot;
+  }
+  return {totals:nextTotals,session:st};
+}
 export function summarizeAnalytics(events){
   const rows=new Map(),totals={explainStarts:0,explainEnds:0,explainDurationMs:0,cardClicks:0,switches:0,platform:0,platformSku:0,lottery:{}};
   for(const e of events||[]){
@@ -703,8 +724,8 @@ export function aggregateAnalytics(events,bucket='day'){
   }
   return [...map.values()].sort((a,b)=>a.bucket.localeCompare(b.bucket)).map(b=>({...b,products:Object.values(b.products).sort((a,b)=>b.explainDurationMs-a.explainDurationMs||b.cardClicks-a.cardClicks)}));
 }
-export function analyticsCsv(events){
-  const summary=summarizeAnalytics(events);
+export function analyticsCsv(events,totals=null){
+  const summary=applyPlatformTotals(summarizeAnalytics(events),totals||{});
   const hot=classifyHotProducts(summary);
   const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,商品点击人数,商品曝光人数,支付金额,支付人数,售出,库存,曝光-点击率,点击-支付率,退款金额,退款率,加购,活跃分,判定,首次时间,最近时间'];
   for(const p of hot.products){

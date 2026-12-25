@@ -1,8 +1,8 @@
-import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,triggerRank,commandHint,canCommitPartial,buildTalkTrackBrief,buildMultiTalkTrackBrief,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts,isActiveProductSwitch} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,triggerRank,commandHint,canCommitPartial,buildTalkTrackBrief,buildMultiTalkTrackBrief,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts,isActiveProductSwitch,applyPlatformTotals,mergePlatformCumulative} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
-const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[]};
+const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[],platformTotals:{},platformSession:null};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null, lastAudioTickAt=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
@@ -94,7 +94,7 @@ async function init(){
   return initialized;
 }
 let saveTail=Promise.resolve();
-const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger,analytics:state.analytics}}));return saveTail;};
+const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger,analytics:state.analytics,platformTotals:state.platformTotals,platformSession:state.platformSession}}));return saveTail;};
 const serial=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
 async function log(text,level='info'){
   const now=Date.now(),last=state.logs[0];
@@ -117,15 +117,15 @@ function recordExplainEnd(product){
 function autoInsights(summary){
   const rows=classifyHotProducts(summary).products.filter(p=>Number.isInteger(p.seq));
   const totals=summary.totals||{},lines=[];
-  lines.push('数据口径：单个商品点击≥100才判定；点击率=点击/曝光，支付转化率=支付人数/点击；两项均≥8%=爆款，仅一项≥8%=潜在爆款。');
+  lines.push('数据口径：单个商品累计点击≥100才判定；点击率=点击/曝光，支付转化率=支付人数/点击；两项均≥8%=爆款，仅一项≥8%=潜在爆款。');
   if(!rows.length){lines.push('本场尚无足够事件，暂不做判断。');return lines;}
   const count=level=>rows.filter(p=>p.level===level).length;
   lines.push(`可判定 ${rows.length-count('insufficient')}/${rows.length}（点击≥100）：爆款 ${count('hot')}、潜在爆款 ${count('potential')}、观察 ${count('watch')}、数据不足 ${count('insufficient')}。`);
   const names=level=>rows.filter(p=>p.level===level).slice(0,8).map(p=>`${p.seq}号`).join('、');
-  if(count('hot'))lines.push(`爆款：${names('hot')}（点击≥100，点击率与支付转化率均≥8%）。`);
-  else lines.push('爆款：暂无（需同时满足点击≥100、点击率≥8%、支付转化率≥8%）。');
-  if(count('potential'))lines.push(`潜在爆款：${names('potential')}（点击≥100，但仅一项达标）。`);
-  if(count('watch'))lines.push(`观察：${names('watch')}（点击≥100，两项均<8%）。`);
+  if(count('hot'))lines.push(`爆款：${names('hot')}（累计点击≥100，点击率与支付转化率均≥8%）。`);
+  else lines.push('爆款：暂无（需同时满足累计点击≥100、点击率≥8%、支付转化率≥8%）。');
+  if(count('potential'))lines.push(`潜在爆款：${names('potential')}（累计点击≥100，但仅一项达标）。`);
+  if(count('watch'))lines.push(`观察：${names('watch')}（累计点击≥100，两项均<8%）。`);
   const low=rows.filter(p=>/累计点击不足/.test(p.levelReason||'')).length;
   if(low)lines.push(`数据不足：${low} 个商品累计点击不足100，先继续攒数据，不贴爆款标签。`);
   const dur=[...rows].sort((a,b)=>(b.explainDurationMs||0)-(a.explainDurationMs||0))[0];
@@ -542,6 +542,19 @@ function storePlatformProbe(res){
   if(!res?.ok)return;
   if(res.rows?.length)recordAnalytics({type:'platform',rows:res.rows});
   if(res.room&&Object.keys(res.room).length)recordAnalytics({type:'platform-room',metrics:res.room});
+  const sid=state.runtime.session?.id||null;
+  if(sid&&res.bySku?.length){
+    const merged=mergePlatformCumulative(state.platformTotals||{},state.platformSession,res.bySku,sid);
+    state.platformTotals=merged.totals;state.platformSession=merged.session;
+    for(const item of res.bySku){
+      const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
+      const idx=state.analytics.findLastIndex(e=>e.type==='platform-sku'&&e.session===sid&&e.id===item.id);
+      if(idx>=0){const e=state.analytics[idx];e.at=Date.now();e.seq=item.seq;e.name=p?.name||e.name||'';e.metrics=item.metrics||{};}
+      else recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:p?.name||'',metrics:item.metrics});
+    }
+    void save();
+    return;
+  }
   for(const item of res.bySku||[]){
     const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
     recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:p?.name||'',metrics:item.metrics});
@@ -1067,6 +1080,10 @@ async function dispatchAction(m){await init();switch(m.type){
     const hourTo=Date.now(),hourFrom=hourTo-3600000;
     const hourEvents=(sid?sessionEvents:events).filter(e=>Number(e.at)>=hourFrom);
     const hourSummary=summarizeAnalytics(hourEvents);
+    const totals=state.platformTotals||{};
+    const cumulativeCurrent=applyPlatformTotals(current,totals);
+    const cumulativeHour=applyPlatformTotals(hourSummary,totals);
+    const cumulativeAll=applyPlatformTotals(summarizeAnalytics(events),totals);
     const fields=new Map();
     for(const e of events){
       if(e.type!=='network')continue;
@@ -1076,7 +1093,7 @@ async function dispatchAction(m){await init();switch(m.type){
       fields.set(p,set);
     }
     const networkFields=[...fields.entries()].slice(0,30).map(([url,keys])=>({url,keys:[...keys].slice(0,20)}));
-    return {ok:true,count:events.length,insights:autoInsights(current.products?.length?current:summarizeAnalytics(events)),hour:{from:hourFrom,to:hourTo,count:hourEvents.length,insights:autoInsights(hourSummary)},summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
+    return {ok:true,count:events.length,insights:autoInsights(cumulativeCurrent.products?.length?cumulativeCurrent:cumulativeAll),hour:{from:hourFrom,to:hourTo,count:hourEvents.length,insights:autoInsights(cumulativeHour)},summary:summarizeAnalytics(events),current:classifyHotProducts(cumulativeCurrent),hot:classifyHotProducts(cumulativeAll),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events,totals),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}

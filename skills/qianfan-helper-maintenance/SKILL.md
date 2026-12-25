@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.15）
+## 7. 当前交接状态（截至 v1.3.16）
 
+- **v1.3.16 跨场累计（老板确认）**：新增 `mergePlatformCumulative(totals, sessionState, bySku, sessionId)`：按当前场记录每个SKU已见最大值，只把新增量加入 lifetime `state.platformTotals`；换场只重置场基线、不清 lifetime；数值下降不回退（不重复计）。每次 StorePlatformProbe 累加，平台 sku event 改为当前场每个商品一条就地更新（避免每20s/分钟爆事件流）。analytics action 的当前/最近1小时/所有汇总先 `applyPlatformTotals` 再 `classifyHotProducts`；CSV也用累计。看板列改为累计点击/曝光/支付/点击率/支付转化率。这样“不满100点击=数据不足(X/100)”跨多场累积，不降8%标准。
 - **v1.3.15 数据判定按负责人新口径**：`classifyHotProducts` 废弃“活跃度相对前20%/后30%贴爆款”。新规则（负责人确认）：单商品累计点击≥100才判定；点击率=点击/曝光、支付转化率=支付人数/点击（直播用支付转化率替代货架加购率）；两项都≥8%=爆款；仅一项≥8%=潜在爆款；点击≥100但两项都<8%=观察；缺平台指标/缺字段/点击<100=数据不足（写明累计点击不足）。输出 levelText/levelReason/hotClickRate/hotPayRate；CSV 判定用 levelText；看板表新增点击率/支付转化率两列并写清理。
 - **v1.3.15 自动复盘改口径**：`autoInsights` 以新规则统计 可判定N/爆款/潜在/观察/数据不足，不再报“0.0次/分钟”当最密；行为数据（讲解时长/弹卡）明确标“不计入爆款判定”。新增最近1小时滚动复盘（仅当前场事件，last 3600s；analytics response.hour + 看板新面板，20s自动刷新），符合“每一小时总结一次”。
 - **待负责人/小菜确认**：问题1“每场结束最需要的结论”要问小菜（主播实际需求）—当前先按“下一场主推/换品/哪一步漏单”方向展示，未写死成承诺；8%阈值、点击100门槛、点击率/支付转化率定义是否按本版口径需要业务最终确认。

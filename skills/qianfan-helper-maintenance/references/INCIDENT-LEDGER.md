@@ -172,3 +172,7 @@
 - 负责人/老板 gave: 爆款看点击率与支付转化率（直播代替货架加购率）；每款要累计100点击才准；每小时总结一次。classifyHotProducts 重写为：单商品点击≥100才判定，clickRate=click/exposure≥8%、payRate=payPeople/click≥8% → hot；仅一项≥8% → potential；都<8% → watch；缺指标或click<100 → insufficient；levelText/Reason/rates存到row。不再用活跃度的相对排名。看板加点击率/支付转化率两列；CSV判定用levelText。
 - autoInsights 重写按新口径计数；无行为量不再出0.0次/分钟；加滚动 last 1h session-only复盘 (analytics hour + 看板 panel), 符合每小时看。
 - 开放项：角色“小菜”的问题1需求未获回复，先不写死；8%/100/公式待最终业务确认。
+
+## v1.3.16（2026-12-25 深夜）
+
+- 老板同意“不降8%标准，同一商品跨场累计到100点击再判定”。新增 mergePlatformCumulative：按当前场记录各SKU已见最大值，只把增量加进 lifetime platformTotals，换场只重置 session baseline、不清 lifetime，下降不回退。storePlatformProbe 累加；platform-sku事件就地更新每场每品一条，避免5000事件上限被打爆。analytics action/CSV applyPlatformTotals 后再 classify；看板列改累计点击/曝光/支付/点击率/支付转化率；hour仍用当前场最近1h事件+跨场累计平台指标。137 unit/45 browser pass。
