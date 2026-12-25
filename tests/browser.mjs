@@ -32,6 +32,10 @@ try{
    s=(await message('state')).data;assert.equal(s.runtime.screenTab,await tabId(screen));
    await screen2.close();
  });
+ await test('data-probe reads a SKU table through all-frame content probe',async()=>{
+   await screen.evaluate(()=>{document.body.insertAdjacentHTML('beforeend','<table id="probe-table"><thead><tr><th>购物袋序号</th><th>基础信息</th><th>支付金额</th><th>商品曝光人数</th><th>商品点击人数</th><th>支付人数</th></tr></thead><tbody><tr><td>19</td><td>商品ID：abcdef000019</td><td>¥12.00</td><td>20</td><td>7</td><td>0</td></tr></tbody></table>');});
+   try{const r=await message('data-probe');assert.equal(r.ok,true,r.message);const row=(r.data.bySku||[]).find(x=>x.id==='abcdef000019');assert.ok(row,'SKU row parsed '+JSON.stringify(r.data.bySku)+' '+JSON.stringify(r.data.debugs));assert.equal(row.seq,19);assert.equal(row.metrics.exposure,20);assert.equal(row.metrics.click,7);assert.equal(row.metrics.amount,12);}finally{await screen.evaluate(()=>document.querySelector('#probe-table')?.remove());}
+  });
  await test('side panel renders the required workflow, product table and schedule editor',async()=>{
    await foreground(popup);
    await popup.waitForFunction(()=>document.querySelector('#connect-hint').textContent.includes('本场已确认'));

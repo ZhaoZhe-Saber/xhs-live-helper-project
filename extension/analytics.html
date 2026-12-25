@@ -33,15 +33,8 @@
         <tbody id="products"></tbody>
       </table>
     </div>
-            <p class="hint" id="judge-note">判定需平台成交指标（点击/曝光/支付）；平台指标缺失时显示“数据不足”，不会仅凭讲解/弹卡/切换次数判爆款。平台 SKU 指标需大屏停留在「商品」Tab（「流量」Tab 无按 SKU 的曝光/点击/支付列）。</p>
+            <p class="hint" id="judge-note">判定需平台成交指标（点击/曝光/支付）；平台指标缺失时显示“数据不足”，不会仅凭讲解/弹卡/切换次数判爆款。平台 SKU 指标会自动从同场所有大屏读取。</p>
     <p class="empty" id="products-empty" hidden>还没有本场事件。确认本场并开启语音控制后会自动累计。</p>
-  </section>
-
-  <section class="panel">
-    <div class="panel-head"><h2>历史场次（自动归档）</h2><span id="archive-count">暂无</span></div>
-    <p class="hint">每场结束或重新确认时自动保存一份轻量摘要（最近12场，仅本机，不上传云端）；含讲解/弹卡/语音/平台指标及最近30条话术记录，可逐场下载 JSON。旧版大归档会自动裁剪。</p>
-    <div id="archives"></div>
-    <p class="empty" id="archives-empty" hidden>还没有历史场次。场次结束或重新确认后自动归档。</p>
   </section>
 
   <section class="panel">

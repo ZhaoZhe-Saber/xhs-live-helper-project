@@ -17,14 +17,6 @@ function render(){
   const nf=data.networkFields||[];
   $('network-count').textContent=nf.length?`${nf.length} 个接口路径`:'尚无网络字段';
   $('network').innerHTML=nf.length?nf.map(x=>`<div class="net-row"><div class="net-url">${esc(x.url)}</div><div class="net-keys">${esc(x.keys.join(' · '))}</div></div>`).join(''):'<p class="empty">还没有捕获到指标接口。确认页面已重新加载并产生数据请求后再刷新。</p>';
-  const archives=data.archives||[];
-  $('archive-count').textContent=archives.length?`${archives.length} 场`:'暂无';
-  $('archives-empty').hidden=Boolean(archives.length);
-  $('archives').innerHTML=archives.slice().reverse().map(a=>{
-    const at=a.startedAt||a.archivedAt,when=at?new Date(at).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'时间未记录';
-    const t=a.totals||{};
-    return `<div class="archive-row"><div class="archive-meta"><b>${esc(when)} · ${esc(a.room||'场次未记录')}</b><small>${esc(a.startLabel||'开始时间未记录')} · 商品${a.products?.length||0} · 讲解${t.explainStarts||0}次/${fmtMs(t.explainDurationMs)} · 弹卡${t.cardClicks||0} · 语音${t.switches||0} · 话术记录${a.transcripts?.length||0}条</small></div><button class="secondary" type="button" data-archive="${esc(a.id)}">下载归档</button></div>`;
-  }).join('');
 }
 function renderChart(){
   const buckets=data[$('bucket').value]||[];
@@ -39,21 +31,13 @@ function renderChart(){
     return `<div class="bar-wrap"><div class="bar-value">${esc(label)}</div><div class="bar" style="height:${h}px"></div><div class="bar-label">${esc(b.bucket)}</div></div>`;
   }).join('');
 }
-async function load(){try{const r=await call('analytics');if(r?.ok){data=r;render();}}catch(e){}}
-$('refresh').addEventListener('click',load);
+async function load(sync=false){try{if(sync)await call('data-probe').catch(()=>{});const r=await call('analytics');if(r?.ok){data=r;render();}}catch(e){}}
+$('refresh').addEventListener('click',()=>load(true));
 $('bucket').addEventListener('change',renderChart);
 $('export').addEventListener('click',()=>{
   if(!data)return;
   const blob=new Blob(['\ufeff'+data.csv],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`qianfan-analytics-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-});
-$('archives').addEventListener('click',e=>{
-  const b=e.target.closest('[data-archive]');if(!b||!data)return;
-  const a=(data.archives||[]).find(x=>x.id===b.dataset.archive);if(!a)return;
-  const blob=new Blob([JSON.stringify(a,null,2)],{type:'application/json'});
-  const link=document.createElement('a');link.href=URL.createObjectURL(blob);
-  link.download=`qianfan-session-${String(a.startLabel||a.room||'archive').replace(/[^\w\u4e00-\u9fa5-]/g,'_')}.json`;
-  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 });
 load();
 setInterval(load,20000);

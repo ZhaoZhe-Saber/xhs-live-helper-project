@@ -315,24 +315,6 @@ $('copy-diagnostics').addEventListener('click',async event=>{
   }catch(error){notify(error.message,true);}
 });
 const copyText=async text=>{try{await navigator.clipboard.writeText(text);}catch{const area=document.createElement('textarea');area.value=text;document.body.append(area);area.select();document.execCommand('copy');area.remove();}};
-$('copy-dataprobe').addEventListener('click',async event=>{
-  event.preventDefault();event.stopPropagation();
-  try{
-    const data=await call('data-probe');
-    const rows=data.rows||[],bySku=data.bySku||[];
-    const skuLines=bySku.map(x=>`${x.seq??'?'}号 ${x.name||''} ${JSON.stringify(x.metrics||{})}`);
-    await copyText(['千帆中控数据探测（控制页 + 所有同场大屏）','时间: '+new Date(data.at).toISOString(),`SKU数据 ${bySku.length} 条`,...skuLines,...rows.slice(0,120).map((r,i)=>`${i+1}. ${r.text} <${r.tag}>`),`debug: ${JSON.stringify(data.debugs||[]).slice(0,1200)}`].join('\n'));
-    notify(`数据探测完成：SKU ${bySku.length} 条，页面文本 ${rows.length} 条，已复制。`);
-  }catch(error){notify(error.message,true);}
-});
-$('copy-analytics').addEventListener('click',async event=>{
-  event.preventDefault();event.stopPropagation();
-  try{
-    const data=await call('analytics');
-    await copyText(data.csv||'');
-    notify(`数据分析已复制（CSV）：${data.count} 条事件，${data.summary.products.length} 个商品。可直接粘贴到 Excel。`);
-  }catch(error){notify(error.message,true);}
-});
 $('open-analytics').addEventListener('click',event=>{
   event.preventDefault();event.stopPropagation();
   chrome.tabs.create({url:chrome.runtime.getURL('analytics.html')}).catch(error=>notify(error.message,true));

@@ -144,3 +144,10 @@
 ## v1.3.10（2026-12-25 晚）
 
 - 用户确认前一晚抽奖失败根因是抽屉为空（奖品名称/个数为空导致未自动触发并报错）。新增 autoFillLotteryDefaults：仅当奖品名称+奖品个数都空时，按截图填 输入口令/虚拟奖品/抽奖口令“又拍了一单 好好看~”/奖品名称“随单发 随机饰品一个”/个数1/10分钟/过滤，再走原有安全准备点击确定发起。手动有值的不覆盖；主 lottery + lottery-direct 都支持；成功消息带“已自动补齐模板并…”，ledger.autofilled。新增浏览器测试：空抽屉自动填→成功点击1次、字段值完全正确；旧队列测试仍通过。
+
+## v1.3.11（2026-12-25 晚）
+
+- 用户要求归档不要占本地，全部 GitHub：删除 state.archives / archiveSession / 历史 UI / trim；init delete state.archives，save不再写 archives。保留当前场 autoInsights；未集成 GitHub 上传（不内置token）。
+- 合并数据入口：侧栏去掉“数据探测/数据分析”两按钮（数据探测是开发工具、数据分析只是复制CSV）；只留「打开数据看板」+「复制诊断」。看板刷新先 data-probe 再 analytics。
+- v1.3.9 诊断平台 debug tabs=3但 tables=0/tabCandidates=0 → frame 内容；v1.3.11 增 content __QF_PROBE__ + background probeTabDeep：chrome.scripting.executeScript target:{tabId,allFrames:true} merge all frames + debug frames/hasExposure/url；失败回退 message。首次写错 allFrames 顶层，浏览器测试抓到 Unexpected property，已改 target.tabId+allFrames。浏览器测试用 fixture 表验证 data-probe 读出 19号 20/7/12。
+- 语音最新 miss `来换到蕾丝精华 → ambiguous(45/60/30)`；加 ASR别名 蕾丝精华/雷丝精华/雷斯精华/蕾丝晶华/蕾丝静华/蕾丝金花/蕾丝金华，测试选45。

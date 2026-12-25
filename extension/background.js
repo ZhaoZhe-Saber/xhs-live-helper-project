@@ -2,7 +2,7 @@ import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhra
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
-const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[],archives:[]};
+const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[]};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null, lastAudioTickAt=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
@@ -48,6 +48,9 @@ async function init(){
     const modelReady=Boolean(data.modelPrepared&&data.modelVersion===MODEL_VERSION);
     const saved=session?.runtime||null;
     state={...initial,...data.config,runtime:defaultRuntime(modelReady)};
+    // v1.3.10 archived summaries in storage.local; per user decision local
+    // archives are removed entirely (history belongs in GitHub, not RAM/disk).
+    delete state.archives;
     if(saved){
       const r=state.runtime;
       for(const key of ['enabled','listening','session','liveWrites','controlTab','screenTab','cardPaused','current','cardClicks','model','lastCommand','recognition','audioPhase','voiceHits','autoComments'])if(key in saved)r[key]=saved[key];
@@ -57,9 +60,6 @@ async function init(){
       if(!modelReady){r.listening=false;r.audioPhase=null;r.model={state:'待检查'};}
     }
     recoverLedger(state.ledger);
-    // Trim old oversized archives from v1.3.8 (30 sessions × 200 transcripts).
-    if(Array.isArray(state.archives)&&state.archives.length>ARCHIVE_LIMIT)state.archives=state.archives.slice(-ARCHIVE_LIMIT);
-    for(const a of state.archives||[])if(Array.isArray(a.transcripts)&&a.transcripts.length>ARCHIVE_TRANSCRIPT_LIMIT)a.transcripts=a.transcripts.slice(-ARCHIVE_TRANSCRIPT_LIMIT);
     const r=state.runtime;
     if(saved?.enabled&&r.session){
       q.start();
@@ -94,7 +94,7 @@ async function init(){
   return initialized;
 }
 let saveTail=Promise.resolve();
-const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger,analytics:state.analytics,archives:state.archives}}));return saveTail;};
+const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger,analytics:state.analytics}}));return saveTail;};
 const serial=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
 async function log(text,level='info'){
   const now=Date.now(),last=state.logs[0];
@@ -131,19 +131,25 @@ function autoInsights(summary){
   if(!rows.length)lines.push('本场尚无足够事件，暂不做判断。');
   return lines;
 }
-// Auto-archive one compact summary per live session when that session ends/reconfirms.
-// Local-only, capped at 12 sessions × 30 transcripts to keep storage small.
-const ARCHIVE_LIMIT=12,ARCHIVE_TRANSCRIPT_LIMIT=30;
-function archiveSession(session){
-  if(!session?.id)return;
-  const events=(state.analytics||[]).filter(e=>e.session===session.id);
-  if(!events.length)return;
-  const summary=summarizeAnalytics(events),ats=events.map(e=>Number(e.at)).filter(Number.isFinite);
-  const rec={id:session.id,room:session.room||'',startLabel:session.startLabel||'',startedAt:ats.length?Math.min(...ats):null,archivedAt:Date.now(),count:summary.count,totals:summary.totals,products:summary.products,transcripts:(state.runtime?.voiceFinals||[]).slice(-ARCHIVE_TRANSCRIPT_LIMIT).map(x=>({at:x.at,text:x.text})),insights:autoInsights(summary)};
-  state.archives=[...(state.archives||[]).filter(x=>x.id!==rec.id),rec].sort((a,b)=>(a.startedAt||0)-(b.startedAt||0)).slice(-ARCHIVE_LIMIT);
-  void save();
-}
 async function message(tab,m){if(tab==null)return null;try{return await chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0});}catch{return null;}}
+// data-probe must see content nested in iframes (screens can be iframe shells).
+// Call the content probe via executeScript(allFrames) and merge responses; if
+// the isolated-world global is unavailable, fall back to the old top-frame message.
+async function probeTabDeep(tab){
+  await attach(tab).catch(()=>{});
+  const acc={ok:true,rows:[],bySku:[],debugs:[]};
+  try{
+    const results=await chrome.scripting.executeScript({target:{tabId:tab,allFrames:true},func:async()=>{try{return typeof globalThis.__QF_PROBE__==='function'?await globalThis.__QF_PROBE__():null;}catch(error){return {error:String(error?.message||error).slice(0,100)};}}});
+    for(const r of results||[]){const x=r.result;if(!x)continue;
+      if(x.error){acc.debugs.push({tab,frameId:r.frameId,error:x.error});continue;}
+      if(x.debug)acc.debugs.push({tab,frameId:r.frameId,...x.debug});
+      if(x.rows)acc.rows.push(...x.rows);if(x.bySku)acc.bySku.push(...x.bySku);
+    }
+  }catch(error){acc.debugs.push({tab,error:String(error?.message||error).slice(0,300)});}
+  if(acc.rows.length||acc.bySku.length||acc.debugs.length)return acc;
+  const fallback=await message(tab,{type:'data-probe'});
+  return fallback?.ok?fallback:acc;
+}
 async function lotteryNewTab(before,entry){
   const deadline=entry.at+90000;
   for(let i=0;i<14;i++){
@@ -163,7 +169,7 @@ async function attach(tab){
   const alive=await message(tab,{type:'ping'});
   const expected=(()=>{try{return chrome.runtime.getManifest().version;}catch{return '';}})();
   if(alive?.ok&&alive.version===expected)return;
-  try{await chrome.scripting.executeScript({target:{tabId:tab},func:()=>{try{delete globalThis.__QF_HELPER__;}catch{}},world:'ISOLATED'});}catch{}
+  try{await chrome.scripting.executeScript({target:{tabId:tab},func:()=>{try{delete globalThis.__QF_HELPER__;delete globalThis.__QF_PROBE__;}catch{}},world:'ISOLATED'});}catch{}
   await chrome.scripting.executeScript({target:{tabId:tab},files:['content.js']});
   try{
     await chrome.scripting.executeScript({target:{tabId:tab},func:()=>{try{delete globalThis.__QF_NET__;}catch{}},world:'MAIN'});
@@ -232,7 +238,7 @@ async function shutdown(reason='所有自动操作已停止。',quiet=false,pres
   wantListening=false;audioRecoveryAttempts=0;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}
   epoch++;q.stop();stopCardLoop();voiceSnapshot=null;
   if(!preserveCapture){pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}}
-  if(!state)return;const r=state.runtime;if(r.current)recordExplainEnd(r.current);archiveSession(r.session);r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;r.autoComments=false;clock=null;
+  if(!state)return;const r=state.runtime;if(r.current)recordExplainEnd(r.current);r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;r.autoComments=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await clearCommentAlarms();
   await stopAudio();
@@ -522,10 +528,9 @@ async function probePlatform(force=false){
     const ids=[...new Set([state.runtime.controlTab,...(await screenTabIdsForRoom())].filter(id=>id!=null))];
     let skuCount=0;const debugs=[];
     for(const tab of ids){
-      await attach(tab).catch(()=>{});
-      const res=await message(tab,{type:'data-probe'});
+      const res=await probeTabDeep(tab);
       if(!res?.ok)continue;
-      storePlatformProbe(res);skuCount+=res.bySku?.length||0;if(res.debug)debugs.push({tab,...res.debug});
+      storePlatformProbe(res);skuCount+=res.bySku?.length||0;if(res.debug)debugs.push({tab,...res.debug});else if(res.debugs)debugs.push(...res.debugs.map(d=>({tab,...d})));
     }
     state.runtime.platformProbe={at:Date.now(),tabs:ids.length,bySku:skuCount,debugs:debugs.slice(0,6)};
   }catch{}finally{platformProbePending=false;}
@@ -1037,7 +1042,7 @@ async function dispatchAction(m){await init();switch(m.type){
     const ids=[...new Set([state.runtime.controlTab,...(await screenTabIdsForRoom())].filter(id=>id!=null))];
     if(!ids.length)throw Error('数据探测失败：未找到中控或同场大屏标签。');
     const rows=[],bySku=[],debugs=[];
-    for(const tab of ids){await attach(tab).catch(()=>{});const res=await message(tab,{type:'data-probe'});if(!res?.ok){debugs.push({tab,error:res?.message||'页面无响应'});continue;}storePlatformProbe(res);rows.push(...(res.rows||[]));bySku.push(...(res.bySku||[]));if(res.debug)debugs.push({tab,...res.debug});}
+    for(const tab of ids){const res=await probeTabDeep(tab);if(!res?.ok){debugs.push({tab,error:'页面无响应'});continue;}storePlatformProbe(res);rows.push(...(res.rows||[]));bySku.push(...(res.bySku||[]));if(res.debug)debugs.push({tab,...res.debug});else if(res.debugs)debugs.push(...res.debugs.map(d=>({tab,...d})));}
     if(!rows.length&&!bySku.length&&!debugs.length)throw Error('数据探测失败：中控/大屏均无响应。');
     state.runtime.platformProbe={at:Date.now(),tabs:ids.length,rows:rows.length,bySku:bySku.length,debugs};
     return {ok:true,at:Date.now(),rows,bySku,debugs};
@@ -1055,7 +1060,7 @@ async function dispatchAction(m){await init();switch(m.type){
       fields.set(p,set);
     }
     const networkFields=[...fields.entries()].slice(0,30).map(([url,keys])=>({url,keys:[...keys].slice(0,20)}));
-    return {ok:true,count:events.length,archives:state.archives||[],insights:autoInsights(current.products?.length?current:summarizeAnalytics(events)),summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
+    return {ok:true,count:events.length,insights:autoInsights(current.products?.length?current:summarizeAnalytics(events)),summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}

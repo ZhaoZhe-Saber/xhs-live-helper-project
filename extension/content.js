@@ -184,7 +184,7 @@
   let lastProbeDebug={tabCandidates:0,clicked:false};
   async function probeWithSkuTab(){
     let probe=probeMetrics();
-    lastProbeDebug={tabCandidates:0,clicked:false,tables:document.querySelectorAll('table').length,bySku:probe.bySku?.length||0};
+    lastProbeDebug={tabCandidates:0,clicked:false,tables:document.querySelectorAll('table').length,frames:document.querySelectorAll('iframe').length,hasExposure:document.body.innerText.includes('商品曝光人数'),url:location.href.slice(0,180),bySku:probe.bySku?.length||0};
     const hasPlatformMetrics=probe.bySku?.some(x=>{const m=x.metrics||{};return m.exposure!=null||m.click!=null||m.amount!=null||m.payPeople!=null||m.sold!=null;});
     if(hasPlatformMetrics)return probe;
     let tabEls=[...document.querySelectorAll('[role="tab"],[class*="tab"],[class*="Tab"]')].filter(visible)
@@ -810,6 +810,10 @@
     })().then(reply,e=>reply({ok:false,message:e.message}));return true;
   });
   globalThis.__QF_HELPER__={boot};
+  // Also callable from chrome.scripting.executeScript({allFrames:true}) so data
+  // probes can discover tables inside same-origin/cross-origin iframes where the
+  // top-frame `tabs.sendMessage(...frameId:0)` cannot see them.
+  globalThis.__QF_PROBE__=async()=>{const probe=await probeWithSkuTab();return {ok:true,at:Date.now(),rows:probe.rows,bySku:probe.bySku,debug:{...lastProbeDebug,bySku:probe.bySku?.length||0}};};
   let productObserver=null,productTimer=null;
   function hasGoodsCard(node){
     try{return node?.nodeType===1&&(node.matches?.('.goods-card')||Boolean(node.querySelector?.('.goods-card')));}catch{return false;}

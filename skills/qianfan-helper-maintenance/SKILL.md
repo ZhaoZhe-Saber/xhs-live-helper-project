@@ -106,8 +106,12 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.10）
+## 7. 当前交接状态（截至 v1.3.11）
 
+- **v1.3.11 去掉本地归档**：用户决定档案归 GitHub，不占 chrome.storage.local/内存。删除 `state.archives`、`archiveSession`、历史场次 UI、trim 逻辑；`init` 对旧 config 执行 `delete state.archives`，下次 save 清掉旧数组。保留当前 session 的 `autoInsights` 自动复盘；不再持久化历史场次/transcripts。**扩展自身未集成 GitHub 上传（无 token；不要内置 token）——数据归档要走 GitHub 由后续明确方案/手工导出处理。**
+- **v1.3.11 合并“数据探测/数据分析”**：侧栏「最近操作」删除数据探测、数据分析两个小按钮（它们是开发/导出动作，不是业务功能）；只保留「打开数据看板」入口 + 复制诊断。数据分析页「刷新」先 call('data-probe') 同步平台数据再读 analytics；自动每60s probePlatform 继续。背景 data-probe 仍保留供刷新与诊断。
+- **v1.3.11 平台 SKU 探测继续加深**：上轮 v1.3.9 诊断显示 tabs=3 但每 tab tables=0/tabCandidates=0 → 很可能表格在 iframe 内，top-frame message 看不到。新增 content `globalThis.__QF_PROBE__` 和 background `probeTabDeep(tab)`：chrome.scripting.executeScript allFrames 调 __QF_PROBE__，合并各 frame rows/bySku/debug，失败回退原 frameId:0 message；debug 增 frames/hasExposure/url。probePlatform/data-probe 均用 probeTabDeep。新增浏览器测试：screen 页放 SKU 表，data-probe 能读出 19号 exposure/click/amount。
+- **v1.3.11 语音补漏**：最新日志 `这个的话来换到蕾丝精华 → ambiguous(45/60/30)`；加 ASR别名 蕾丝精华/雷丝精华/雷斯精华/蕾丝晶华/蕾丝静华/蕾丝金花/蕾丝金华，测试稳定选45。
 - **v1.3.10 抽奖自动补齐默认模板**：确认了失败根因是抽奖抽屉为空（奖品名称/个数空）。`autoFillLotteryDefaults(panel)` 仅在**奖品名称和奖品个数都为空**时执行，绝不覆盖已配置的真实奖品；按用户确认截图填：参与条件 输入口令 → 奖品类型 虚拟奖品 → 抽奖口令 `又拍了一单 好好看~` → 奖品名称 `随单发 随机饰品一个` → 奖品个数 1 → 抽奖时间 10分钟 → 过滤。填写后重新走 lotterySnapshot/prepare 安全校验；成功消息前缀“已自动补齐模板并…”，ledger 加 `autofilled`。主 lottery 和 lottery-direct（新标签页）都支持；用户手动配置的抽屉保持不变。浏览器测试验证填值、单选、1次点击。
 - **v1.3.9 数据探测全大屏 + 诊断**：`probePlatform()`/`data-probe` 不再只查 control+screenTab，而是 control + **所有同房间 screen tabs**（自动 attach content），因此商品/流量双大屏下能读到 SKU 表。`probeWithSkuTab` 只在已有 exposure/click/amount/payPeople/sold 才算有平台数据；否则点页面「商品」tab（含未命名 class 的兜底 leaf 文本查找，top<320）；parseScreenProductTable 扫描 `docs()` 含iframe。data-probe 返回 `debug`（tab 候选数、是否点击、tables、bySku），写入 runtime.platformProbe 并进诊断文本。
 - **v1.3.9 归档瘦身**：30场/200transcripts → **12场/30 transcripts**；init 时自动裁掉旧大归档。`autoInsights` 自动生成本场复盘（指标覆盖、讲解时长第一、弹卡最多、弹卡节奏）；analytics 页新增“自动复盘”和带 insights 的归档 JSON。
