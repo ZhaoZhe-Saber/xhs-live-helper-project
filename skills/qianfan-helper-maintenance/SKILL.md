@@ -106,8 +106,10 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.12）
+## 7. 当前交接状态（截至 v1.3.13）
 
+- **v1.3.13 抽奖授权窗口对齐**：最新台账 20:00 `skipped` 但 `elapsedMs=86893` <90s deadline，说明不是 deadline 过期而是 **arm TTL 60s 到期**：background 对 lottery `ttl:60000` 且 content 的 arm 上限也 `min(60000)` → `valid()` 60s 后 false，86.9s 被报“状态变化或已超过时限”。已将 lottery arm ttl 60s→120s，content 上限 60s→120s，使 `deadline=entry.at+90s` 真正可用。
+- **v1.3.13 ASR别名**：最新日志 `换道十零碎光 → ambiguous(27/116/61)`；给 27号 森林碎光锁 加 ASR 变体 `十零碎光/十零碎光锁/石零碎光/石零碎光锁/森林碎管/森林碎瓜/森林碎花`，测试稳定选27；`蕾丝精华` 已上版修。
 - **v1.3.12 话术简报面向所有已监听商品**：`voiceFinals` 每条记录 `productId/seq`（按当时当前商品归属），内存保留最近300条；`talk-track` 不再只取当前商品，汇总本场 `explain-start/end/card/switch/manual-override` + voiceHits(current since) + manualOverrides + voiceFinals 的全部商品；按最近活动排序，每品用本商品 transcript（productId，或回退 explain 时间窗），生成 briefs；新增 `buildMultiTalkTrackBrief` 输出一份多商品简报（逐个商品，保事实/不编造/每品一条单句），侧栏「复制话术简报」缓存用 `allPrompt`。按钮标题/提示更新为本场所有商品。浏览器/单元测试全过。
 - **v1.3.11 去掉本地归档**：用户决定档案归 GitHub，不占 chrome.storage.local/内存。删除 `state.archives`、`archiveSession`、历史场次 UI、trim 逻辑；`init` 对旧 config 执行 `delete state.archives`，下次 save 清掉旧数组。保留当前 session 的 `autoInsights` 自动复盘；不再持久化历史场次/transcripts。**扩展自身未集成 GitHub 上传（无 token；不要内置 token）——数据归档要走 GitHub 由后续明确方案/手工导出处理。**
 - **v1.3.11 合并“数据探测/数据分析”**：侧栏「最近操作」删除数据探测、数据分析两个小按钮（它们是开发/导出动作，不是业务功能）；只保留「打开数据看板」入口 + 复制诊断。数据分析页「刷新」先 call('data-probe') 同步平台数据再读 analytics；自动每60s probePlatform 继续。背景 data-probe 仍保留供刷新与诊断。

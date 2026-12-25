@@ -374,7 +374,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   const allowProduct=liveProduct||Boolean(trial&&r.listening&&trial.session===s.id&&trial.id===task.product.id&&trial.seq===task.product.seq&&task.product.trialKey===trial.key&&Date.now()<trial.until);
   const audioVersion=audioGeneration;
   if(trial&&allowProduct)r.productTrial=null;
-  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery,ttl:task.kind==='lottery'?60000:8000});
+  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery,ttl:task.kind==='lottery'?120000:8000});
   if(!auth?.ok){
     if(task.kind==='card'){
       cardMisses++;

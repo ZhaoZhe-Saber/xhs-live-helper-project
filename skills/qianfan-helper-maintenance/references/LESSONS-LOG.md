@@ -134,3 +134,7 @@
 - transcript 要和商品绑定：在 voiceFinals 记录时带上当时 current 的 id/seq；否则只能从最后50字猜。增加到内存300条，不写本地归档。
 - 多商品 prompt 不要重复30遍完整指令；用 `buildMultiTalkTrackBrief` 把同一指令只写一次、每商品一个小节（最多4句原话）；每个品各自事实，不能把A的细节给B。
 - 复核“说数据没用”：必须区分开发诊断(DOM/接口读取)和业务分析；只暴露后者，前者自动跑+进诊断。不能因为工具多就制造双入口。
+
+### v1.3.13 教训
+- 台账 elapsed=86.9s<90s却报“超时/状态变化”，要看 second authorization `armed.expires`：lottery arm ttl=60s，content 还 clamp 60s，deadline 90s 形同无效。**所有 deadline 都要和授权 TTL 对齐并留余量**（现 90s deadline / 120s TTL）。
+- 噪声名字“十零碎光”同时近 27/116/61；实际是 森林碎光。不能靠统一放宽阈值，必须按真实日志加 ASR 别名并保留歧义保护。

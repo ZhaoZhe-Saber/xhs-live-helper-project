@@ -156,3 +156,9 @@
 
 - 用户要求话术简报覆盖所有监听到商品。背景 voiceFinals 现在在 segment 记录时带当时 r.current/q.current 的 productId/seq（运行内存保留300条，不落地）。talk-track 从本场 explain/card/switch/manual-override + since 内 voiceHits/manualOverrides/voiceFinals 汇总商品；按最近活动排；每品按 productId 归属 transcript（无则回退 explain 时间窗）；新增 core.buildMultiTalkTrackBrief 一份多商品 prompt（统一指令+每品一节+最多4条原话+每品一句），sidepanel 复制优先用 allPrompt，通知显示N个商品，title 更新。
 - 重新验证：v1.3.11 data-probe fixture测试+allFrames修正通过；全部 135 unit / 45 browser 通过。移除未用 archive CSS。
+
+## v1.3.13（2026-12-25 晚）
+
+- 最新台账 20:00 skipped elapsed 86893ms (<90s deadline) → 不是 deadline 而是 arm TTL：background lottery ttl 60000，content clamp Math.min(60000)。修正为 120000（两边），让 90s deadline 真正可用。21:00 success 4.636s，19:00 uncertain 17.5s 属 v1.3.10 自动模板上线前的 record。
+- 新 ambiguous：换道十零碎光 27/116/61 → 给森林碎光锁加 ASR变体（十零碎光/十零碎光锁/石零碎光/石零碎光锁/森林碎管/森林碎瓜/森林碎花），测试命中27 asr-alias。
+- 回归 136 unit /45 browser pass。
