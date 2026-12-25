@@ -151,3 +151,8 @@
 - 合并数据入口：侧栏去掉“数据探测/数据分析”两按钮（数据探测是开发工具、数据分析只是复制CSV）；只留「打开数据看板」+「复制诊断」。看板刷新先 data-probe 再 analytics。
 - v1.3.9 诊断平台 debug tabs=3但 tables=0/tabCandidates=0 → frame 内容；v1.3.11 增 content __QF_PROBE__ + background probeTabDeep：chrome.scripting.executeScript target:{tabId,allFrames:true} merge all frames + debug frames/hasExposure/url；失败回退 message。首次写错 allFrames 顶层，浏览器测试抓到 Unexpected property，已改 target.tabId+allFrames。浏览器测试用 fixture 表验证 data-probe 读出 19号 20/7/12。
 - 语音最新 miss `来换到蕾丝精华 → ambiguous(45/60/30)`；加 ASR别名 蕾丝精华/雷丝精华/雷斯精华/蕾丝晶华/蕾丝静华/蕾丝金花/蕾丝金华，测试选45。
+
+## v1.3.12（2026-12-25 晚）
+
+- 用户要求话术简报覆盖所有监听到商品。背景 voiceFinals 现在在 segment 记录时带当时 r.current/q.current 的 productId/seq（运行内存保留300条，不落地）。talk-track 从本场 explain/card/switch/manual-override + since 内 voiceHits/manualOverrides/voiceFinals 汇总商品；按最近活动排；每品按 productId 归属 transcript（无则回退 explain 时间窗）；新增 core.buildMultiTalkTrackBrief 一份多商品 prompt（统一指令+每品一节+最多4条原话+每品一句），sidepanel 复制优先用 allPrompt，通知显示N个商品，title 更新。
+- 重新验证：v1.3.11 data-probe fixture测试+allFrames修正通过；全部 135 unit / 45 browser 通过。移除未用 archive CSS。

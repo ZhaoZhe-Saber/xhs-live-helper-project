@@ -491,6 +491,20 @@ export function buildTalkTrackBrief({product=null,transcripts=[],metrics=null,hi
     prompt
   };
 }
+export function buildMultiTalkTrackBrief(briefs=[]){
+  const list=(briefs||[]).filter(b=>b?.product?.seq&&(b.product.mainAlias||b.product.name));
+  if(!list.length)return '';
+  const lines=[`请使用 qianfan-talk-track 技能，处理以下本场已监听到的 ${list.length} 个商品简报。逐个商品：先做语境纠错与事实核验（未知不编造），再按塑品四步法/FABE 为主播各生成 1 条口语化、不重复、可直接照读的主推单句（15–40字），不分一二三、不堆形容词；不得编造成交/材质/功效。`];
+  for(let i=0;i<list.length;i++){
+    const b=list[i],p=b.product,h=b.history||{};
+    lines.push('',`【${i+1} ${p.seq}号 ${p.mainAlias||p.name}】`);
+    if(b.sellingPoints?.length)lines.push(`卖点：${b.sellingPoints.join('、')}`);
+    if(b.history)lines.push(`本场：讲解${h.explainCount||0}次 / 弹卡${h.cardCount||0}次 / 讲解${Math.round((h.explainDurationMs||0)/1000)}秒`);
+    const tx=(b.cleanedTranscripts||[]).slice(-4);
+    if(tx.length)lines.push(`主播原话：${tx.join(' / ')}`);
+  }
+  return lines.join('\n');
+}
 export function matchProductText(raw,products,{partial=false,allowStatement=false}={}){
   const text=normalize(raw),hits=[];
   let mentioned=false;

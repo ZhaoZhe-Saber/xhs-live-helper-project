@@ -1,4 +1,4 @@
-import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,triggerRank,commandHint,canCommitPartial,buildTalkTrackBrief,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts,isActiveProductSwitch} from './core.js';
+import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhrase,triggerTarget,triggerRank,commandHint,canCommitPartial,buildTalkTrackBrief,buildMultiTalkTrackBrief,productConflicts,suggestAliases,suggestAliasInfo,aliasConflicts,defaultRules,validateRules,Clock,nextSlots,gate,recoverLedger,summarizeAnalytics,aggregateAnalytics,analyticsCsv,classifyHotProducts,isActiveProductSwitch} from './core.js';
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
@@ -995,28 +995,37 @@ async function dispatchAction(m){await init();switch(m.type){
     }
   }
   case 'talk-track':{
-    const r=state.runtime;
-    const product=r.current||(r.products||[]).find(p=>p.seq===(r.lastProductClick?.seq))||(r.products||[])[0]||null;
-    const evs=(state.analytics||[]).filter(e=>product&&(e.id===product.id||e.seq===product.seq));
-    // Prefer the current product's latest explain window so the brief talks
-    // about THIS product instead of mixing in other products' chatter.
-    const exps=evs.filter(e=>e.type==='explain-start');
-    const windowStart=exps.length?exps[exps.length-1].at:0;
-    const allFinals=(r.voiceFinals||[]).slice(-50);
-    const finals=windowStart?allFinals.filter(x=>(x?.at||0)>=windowStart):allFinals;
-    const transcripts=finals.map(x=>x?.text||'').filter(Boolean);
-    let metrics=null;
-    const sku=(state.analytics||[]).filter(e=>e.type==='platform-sku'&&product&&(e.id===product.id||e.seq===product.seq));
-    const latest=sku.at(-1);
-    if(latest)metrics=latest.metrics||latest;
-    const history={
-      explainCount:exps.length,
-      switchCount:evs.filter(e=>e.type==='switch').length,
-      cardCount:evs.filter(e=>e.type==='card').length,
-      explainDurationMs:evs.filter(e=>e.type==='explain-end').reduce((n,e)=>n+(Number(e.durationMs)||0),0),
-      windowStart:windowStart||null
-    };
-    return {brief:buildTalkTrackBrief({product,transcripts,metrics,history}),collectedAt:Date.now()};
+    const r=state.runtime,sid=r.session?.id||null,since=r.session?.manualConfirmedAt||0;
+    const evs=(state.analytics||[]).filter(e=>!sid||e.session===sid);
+    const talkEvs=evs.filter(e=>['explain-start','explain-end','card','switch','manual-override'].includes(e.type));
+    const summary=summarizeAnalytics(talkEvs);
+    const prodMap=new Map((r.products||[]).map(p=>[p.id,p]));
+    const rows=new Map((summary.products||[]).map(p=>[p.id,{...p,lastAt:p.lastAt||0}]));
+    const add=(p,at=0)=>{if(!p?.id)return;let row=rows.get(p.id);if(!row){row={...p,explainCount:0,explainDurationMs:0,cardClicks:0,switches:0,lastAt:0};rows.set(p.id,row);}row.lastAt=Math.max(row.lastAt||0,at||0);};
+    for(const h of r.voiceHits||[])if((h.at||0)>=since){const p=prodMap.get(h.id)||(r.products||[]).find(x=>x.seq===h.seq);if(p)add(p,h.at);}
+    for(const o of r.manualOverrides||[])if((o.at||0)>=since){const p=(r.products||[]).find(x=>x.seq===o.to);if(p)add(p,o.at);}
+    const finals=(r.voiceFinals||[]).filter(f=>(f.at||0)>=since);
+    for(const f of finals)if(f.productId){const p=prodMap.get(f.productId)||(r.products||[]).find(x=>x.seq===f.seq);if(p)add(p,f.at);}
+    if(r.current)add(r.current,r.current.recognizedAt||Date.now());
+    if(r.lastProductClick?.seq){const p=(r.products||[]).find(x=>x.seq===r.lastProductClick.seq);if(p)add(p,r.lastProductClick.at||0);}
+    const starts=evs.filter(e=>e.type==='explain-start'&&Number.isFinite(e.at)).map(e=>e.at).sort((a,b)=>a-b);
+    const sorted=[...rows.values()].sort((a,b)=>(b.lastAt||0)-(a.lastAt||0));
+    const briefs=[];
+    for(const row of sorted){
+      const p=prodMap.get(row.id)||(r.products||[]).find(x=>x.seq===row.seq)||{id:row.id,seq:row.seq,name:row.name,mainAlias:row.mainAlias||row.name};
+      let tx=finals.filter(f=>f.productId===p.id).map(f=>f?.text||'').filter(Boolean);
+      if(!tx.length){
+        const own=evs.filter(e=>e.type==='explain-start'&&e.id===p.id&&Number.isFinite(e.at)).map(e=>e.at).sort((a,b)=>a-b);
+        if(own.length){const st=own[own.length-1],next=starts.find(x=>x>st)||Infinity;tx=finals.filter(f=>f.at>=st&&f.at<next).map(f=>f?.text||'').filter(Boolean);}
+      }
+      const sku=(state.analytics||[]).filter(e=>e.type==='platform-sku'&&(e.id===p.id||e.seq===p.seq));
+      const latestSku=sku.at(-1),metrics=latestSku?(latestSku.metrics||latestSku):null;
+      const ownExps=evs.filter(e=>e.type==='explain-start'&&e.id===p.id);
+      const history={explainCount:row.explainCount||0,switchCount:row.switches||0,cardCount:row.cardClicks||0,explainDurationMs:row.explainDurationMs||0,windowStart:ownExps.length?ownExps[ownExps.length-1].at:null};
+      briefs.push(buildTalkTrackBrief({product:p,transcripts:tx,metrics,history}));
+    }
+    const currentBrief=(r.current&&briefs.find(b=>b.product?.id===r.current.id))||briefs[0]||buildTalkTrackBrief({});
+    return {brief:currentBrief,briefs,allPrompt:buildMultiTalkTrackBrief(briefs),collectedAt:Date.now()};
   }
   case 'diagnostic':{
     const r=state.runtime;
@@ -1119,7 +1128,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       }
       reply({ok:true});return;
     }
-    if(m.type==='segment'){if(state?.runtime.listening){const r=state.runtime;r.recognition={count:m.count,outcome:m.outcome,text:m.text||'',refined:m.refined===true,refineMs:m.refineMs??null};r.voiceFinals=[...(r.voiceFinals||[]),{at:Date.now(),outcome:m.outcome||'',text:m.text||'',refined:m.refined===true,refineMs:m.refineMs??null}].slice(-50);}reply({ok:true});return;}
+    if(m.type==='segment'){if(state?.runtime.listening){const r=state.runtime;r.recognition={count:m.count,outcome:m.outcome,text:m.text||'',refined:m.refined===true,refineMs:m.refineMs??null};const active=r.current||q.current||null;r.voiceFinals=[...(r.voiceFinals||[]),{at:Date.now(),outcome:m.outcome||'',text:m.text||'',refined:m.refined===true,refineMs:m.refineMs??null,productId:active?.id||null,seq:active?.seq??null}].slice(-300);}reply({ok:true});return;}
     if(m.type==='model-state'){
       if(preparingModel&&state)state.runtime.model=m.state;
       if(preparingModel&&m.state?.state==='已下载')void serial(async()=>{

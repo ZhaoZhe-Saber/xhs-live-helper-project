@@ -368,11 +368,12 @@ const TALK_TRACK_COPY_PREFIX='请使用 qianfan-talk-track 技能，基于以下
 $('quick-talk-track')?.addEventListener('click',async()=>{
   try{
     const data=await call('talk-track');
-    await copyText(TALK_TRACK_COPY_PREFIX+talkTrackText(data));
-    notify('话术简报已复制，直接粘贴给话术助手即可。');
+    const text=data.allPrompt||(TALK_TRACK_COPY_PREFIX+talkTrackText(data));
+    await copyText(text);
+    notify(`话术简报已复制（本场已监听 ${data.briefs?.length||1} 个商品）。`);
   }catch(e){notify(e.message||'复制话术简报失败',true);}
 });
-$('quick-talk-track')?.setAttribute('title','生成当前商品讲解简报并复制给话术助手（只读）');
+$('quick-talk-track')?.setAttribute('title','生成本场所有已监听/已讲解商品的话术简报并复制给话术助手（只读）');
 const versionNode=$('version');if(versionNode)versionNode.textContent=`V${chrome.runtime.getManifest().version}`;
 void refresh();setInterval(()=>void refresh(),1500);
 globalThis.__SIDEPANEL_READY__=true;

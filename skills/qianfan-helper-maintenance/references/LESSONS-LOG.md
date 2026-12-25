@@ -128,3 +128,9 @@
 - 平台探测 debug：tabs=3 全部 tables=0/tabCandidates=0，说明 top frame 看不到内容，继续在 top message 上纠缠没意义 → 试 allFrames 注入 content 并 merge（仍保留回退）。
 - 本地归档即使压缩也违背用户“全放 GitHub”的方向，直接删除，不留“轻量版”自以为聪明；旧 config 里已写入数组要在 init 清掉。不得内置 GitHub token。
 - 语音“蕾丝精华”同时像 45 蕾丝金环/60 拉丝金环/30 蕾丝星星；与其放宽阈值，不如从日志学真实 ASR 变体加到 ASR别名，直接消歧。
+
+### v1.3.12 教训
+- 话术简报不能只围绕 `r.current` 或“最后点击”：否则同场听到的30个商品都丢了。要以本场事件 + voiceHits + manualOverrides + voiceFinals 的并集来收集，按最近活动排序。
+- transcript 要和商品绑定：在 voiceFinals 记录时带上当时 current 的 id/seq；否则只能从最后50字猜。增加到内存300条，不写本地归档。
+- 多商品 prompt 不要重复30遍完整指令；用 `buildMultiTalkTrackBrief` 把同一指令只写一次、每商品一个小节（最多4句原话）；每个品各自事实，不能把A的细节给B。
+- 复核“说数据没用”：必须区分开发诊断(DOM/接口读取)和业务分析；只暴露后者，前者自动跑+进诊断。不能因为工具多就制造双入口。
