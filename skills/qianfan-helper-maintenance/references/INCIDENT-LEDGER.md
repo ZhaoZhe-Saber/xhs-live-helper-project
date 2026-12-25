@@ -166,3 +166,9 @@
 ## v1.3.14（2026-12-25 深夜）
 
 - 用户反馈「商品简称」极少用。保留全部能力（#more、搜索、过滤、测试、手动修改）但降低UI比重：从主流程中部移到「最近操作」之后；摘要文案由「商品简称/自动提取，可手动修改」缩成「商品简称设置」；#more 去卡片背景/边框，只留细分隔线、较小字号/淡色；展开后功能不变。400x900 截图已复核，136 unit/45 browser pass。
+
+## v1.3.15（2026-12-25 深夜，负责人业务口径）
+
+- 负责人/老板 gave: 爆款看点击率与支付转化率（直播代替货架加购率）；每款要累计100点击才准；每小时总结一次。classifyHotProducts 重写为：单商品点击≥100才判定，clickRate=click/exposure≥8%、payRate=payPeople/click≥8% → hot；仅一项≥8% → potential；都<8% → watch；缺指标或click<100 → insufficient；levelText/Reason/rates存到row。不再用活跃度的相对排名。看板加点击率/支付转化率两列；CSV判定用levelText。
+- autoInsights 重写按新口径计数；无行为量不再出0.0次/分钟；加滚动 last 1h session-only复盘 (analytics hour + 看板 panel), 符合每小时看。
+- 开放项：角色“小菜”的问题1需求未获回复，先不写死；8%/100/公式待最终业务确认。

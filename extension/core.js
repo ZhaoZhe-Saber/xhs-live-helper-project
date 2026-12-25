@@ -709,25 +709,37 @@ export function analyticsCsv(events){
   const lines=['商品ID,序号,商品名,讲解次数,讲解时长(秒),弹卡次数,语音切换次数,商品点击人数,商品曝光人数,支付金额,支付人数,售出,库存,曝光-点击率,点击-支付率,退款金额,退款率,加购,活跃分,判定,首次时间,最近时间'];
   for(const p of hot.products){
     const m=p.platform||{};
-    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,m.click??'',m.exposure??'',m.amount??'',m.payPeople??'',m.sold??'',m.stock??'',m.clickRate??'',m.payRate??'',m.refund??'',m.refundRate??'',m.addCart??'',p.hotScore.toFixed(1),p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
+    lines.push([p.id,p.seq,`"${String(p.name||'').replace(/"/g,'""')}"`,p.explainCount,(p.explainDurationMs/1000).toFixed(1),p.cardClicks,p.switches,m.click??'',m.exposure??'',m.amount??'',m.payPeople??'',m.sold??'',m.stock??'',p.hotClickRate??m.clickRate??'',p.hotPayRate??m.payRate??'',m.refund??'',m.refundRate??'',m.addCart??'',p.hotScore.toFixed(1),p.levelText||'',p.firstAt?new Date(p.firstAt+8*3600000).toISOString().slice(0,19).replace('T',' '):'',p.lastAt?new Date(p.lastAt+8*3600000).toISOString().slice(0,19).replace('T',' '):''].join(','));
   }
   lines.push(`总计,,${summary.products.length} 个商品,${summary.totals.explainStarts},${(summary.totals.explainDurationMs/1000).toFixed(1)},${summary.totals.cardClicks},${summary.totals.switches},,,,,,,,,,,,,,,,,`);
   return lines.join('\n');
 }
-// Hot product scoring: content behavior is always available; platform click/pay
-// raise the score when present. Levels are relative (top 20% hot, next 30%
-// potential) so the rule stays meaningful as the product list grows.
+// 2026-12-25 boss-confirmed data logic:
+// - 爆款：累计点击≥100，且点击率(点击/曝光)≥8%、支付转化率(支付人数/点击)≥8%
+// - 潜在爆款：点击≥100，但两项中仅一项≥8%
+// - 观察：点击≥100，两项均<8%
+// - 数据不足：无平台指标、指标不全或点击<100（数据少不判断）
+// 活跃分(hotScore)只用于讲解/弹卡/语音排序，不能单独判爆款。
+export const HOT_RULES={minClicks:100,minClickRatePct:8,minPayRatePct:8};
 export function classifyHotProducts(summary){
   const rows=(summary?.products||[]).map(p=>{
-    const hasPlatform=Object.values(p.platform||{}).some(v=>Number.isFinite(Number(v)));
-    const score=(p.explainCount||0)+(p.explainDurationMs||0)/60000*1.2+(p.cardClicks||0)*0.1+(p.switches||0)*0.5+(hasPlatform?((p.platform.click||0)*0.001+(p.platform.amount||0)*0.1+(p.platform.orders||0)*0.5):0);
-    return {...p,platform:p.platform||{},hotScore:Math.round(score*100)/100,level:'',levelReason:hasPlatform?'':'缺少平台成交数据，暂不判定'};
-  }).sort((a,b)=>b.hotScore-a.hotScore);
-  // No platform metrics = no sales evidence. Never show “爆款” from activity alone.
-  const eligible=rows.filter(p=>!p.levelReason);
-  if(!eligible.length)return {products:rows,totals:summary?.totals||{},count:summary?.count||0};
-  const hotN=Math.max(1,Math.round(eligible.length*0.2)),potN=Math.max(1,Math.round(eligible.length*0.3));
-  eligible.forEach((p,i)=>{if(i<hotN)p.level='hot';else if(i<hotN+potN&&eligible.length>1)p.level='potential';});
+    const m=p.platform||{};
+    const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+    const hasPlatform=Object.values(m).some(v=>num(v)!=null);
+    const click=num(m.click),exposure=num(m.exposure),payPeople=num(m.payPeople);
+    const clickRate=click!=null&&exposure!=null&&exposure>0?click/exposure*100:(num(m.clickRate)!=null?num(m.clickRate):null);
+    const payRate=click!=null&&click>0&&payPeople!=null?payPeople/click*100:(num(m.payRate)!=null?num(m.payRate):null);
+    const activity=(p.explainCount||0)+(p.explainDurationMs||0)/60000*1.2+(p.cardClicks||0)*0.1+(p.switches||0)*0.5;
+    let level='insufficient',levelText='数据不足',levelReason='缺少平台成交数据';
+    if(!hasPlatform)levelReason='缺少平台数据（曝光/点击/支付人数），不判定';
+    else if(click==null)levelReason='缺少商品点击人数，不判定';
+    else if(click<HOT_RULES.minClicks)levelReason=`累计点击不足100（当前${click}），暂不判定`;
+    else if(clickRate==null||payRate==null)levelReason='缺少点击率或支付转化率所需指标，暂不判定';
+    else if(clickRate>=HOT_RULES.minClickRatePct&&payRate>=HOT_RULES.minPayRatePct){level='hot';levelText='爆款';levelReason=`点击≥100、点击率${clickRate.toFixed(1)}%≥8%、支付转化率${payRate.toFixed(1)}%≥8%`;}
+    else if(clickRate>=HOT_RULES.minClickRatePct||payRate>=HOT_RULES.minPayRatePct){level='potential';levelText='潜在爆款';levelReason=clickRate>=HOT_RULES.minClickRatePct?`点击率达标（${clickRate.toFixed(1)}%），支付转化率${payRate.toFixed(1)}%待提升`:`支付转化率达标（${payRate.toFixed(1)}%），点击率${clickRate.toFixed(1)}%待提升`;}
+    else {level='watch';levelText='观察';levelReason=`点击≥100，但点击率${clickRate.toFixed(1)}%、支付转化率${payRate.toFixed(1)}%均低于8%`;}
+    return {...p,platform:m,hotScore:Math.round(activity*100)/100,hotClickRate:clickRate==null?null:Math.round(clickRate*100)/100,hotPayRate:payRate==null?null:Math.round(payRate*100)/100,level,levelText,levelReason};
+  }).sort((a,b)=>b.hotScore-a.hotScore||(Number(b.platform?.click)||0)-(Number(a.platform?.click)||0));
   return {products:rows,totals:summary?.totals||{},count:summary?.count||0};
 }
 export class Clock{

@@ -21,19 +21,24 @@
   <section class="cards" id="cards"></section>
 
   <section class="panel">
-    <div class="panel-head"><h2>自动复盘（仅基于已有数据）</h2><span id="insights-note">不夸大、不补造指标</span></div>
+    <div class="panel-head"><h2>本场自动复盘（仅基于已有数据）</h2><span id="insights-note">不夸大、不补造指标</span></div>
     <div id="insights"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>最近1小时复盘（每小时看）</h2><span id="hour-note"></span></div>
+    <div id="hour-insights"></div>
   </section>
 
   <section class="panel">
     <div class="panel-head"><h2>本场商品</h2><span id="session-note">未确认场次</span></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>商品</th><th>讲解</th><th>时长</th><th>弹卡</th><th>语音</th><th>点击人数</th><th>曝光人数</th><th>支付金额</th><th>判定</th></tr></thead>
+        <thead><tr><th>商品</th><th>讲解</th><th>时长</th><th>弹卡</th><th>语音</th><th>点击人数</th><th>曝光人数</th><th>支付金额</th><th>点击率</th><th>支付转化率</th><th>判定</th></tr></thead>
         <tbody id="products"></tbody>
       </table>
     </div>
-            <p class="hint" id="judge-note">判定需平台成交指标（点击/曝光/支付）；平台指标缺失时显示“数据不足”，不会仅凭讲解/弹卡/切换次数判爆款。平台 SKU 指标会自动从同场所有大屏读取。</p>
+            <p class="hint" id="judge-note">判定规则（负责人确认）：每个商品累计点击≥100才算；点击率（点击/曝光）≥8% 且 支付转化率（支付人数/点击）≥8% 为爆款；仅一项≥8% 为潜在爆款；均<8% 为观察；缺平台指标或点击<100 显示数据不足。平台 SKU 指标自动从同场所有大屏读取，不再需要手动停在商品Tab。</p>
     <p class="empty" id="products-empty" hidden>还没有本场事件。确认本场并开启语音控制后会自动累计。</p>
   </section>
 

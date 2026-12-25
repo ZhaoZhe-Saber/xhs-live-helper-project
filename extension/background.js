@@ -115,20 +115,23 @@ function recordExplainEnd(product){
   if(open){open.closed=true;recordAnalytics({type:'explain-end',id:product.id,seq:product.seq,name:product.name,startedAt:open.at,durationMs:Date.now()-open.at});}
 }
 function autoInsights(summary){
-  const rows=(summary.products||[]).filter(p=>Number.isInteger(p.seq));
+  const rows=classifyHotProducts(summary).products.filter(p=>Number.isInteger(p.seq));
   const totals=summary.totals||{},lines=[];
-  const platform=rows.filter(p=>p.platform&&Object.keys(p.platform).length>0).length;
-  lines.push(`平台SKU指标覆盖 ${platform}/${rows.length} 个商品`+(platform?'。':'；当前只能看讲解、弹卡、语音活跃度，不能判定成交/爆款。'));
-  if(rows.length){
-    const dur=[...rows].sort((a,b)=>(b.explainDurationMs||0)-(a.explainDurationMs||0))[0];
-    const share=totals.explainDurationMs?Math.round((dur.explainDurationMs||0)/totals.explainDurationMs*100):0;
-    lines.push(`讲解时长第一：${dur.seq}号，${((dur.explainDurationMs||0)/60000).toFixed(1)}分钟，占本场${share}%。`);
-    const cards=[...rows].sort((a,b)=>(b.cardClicks||0)-(a.cardClicks||0))[0];
-    lines.push(`弹卡最多：${cards.seq}号，${cards.cardClicks||0}次；讲解次数最多：${[...rows].sort((a,b)=>(b.explainCount||0)-(a.explainCount||0))[0].seq}号。`);
-    const dense=rows.filter(p=>(p.explainDurationMs||0)>=60000).map(p=>({...p,cpm:(p.cardClicks||0)/Math.max(1,(p.explainDurationMs||0)/60000)})).sort((a,b)=>b.cpm-a.cpm)[0];
-    if(dense)lines.push(`弹卡节奏最密：${dense.seq}号，约${dense.cpm.toFixed(1)}次/分钟讲解（只提醒节奏，不等于成交转化）。`);
-  }
-  if(!rows.length)lines.push('本场尚无足够事件，暂不做判断。');
+  lines.push('数据口径：单个商品点击≥100才判定；点击率=点击/曝光，支付转化率=支付人数/点击；两项均≥8%=爆款，仅一项≥8%=潜在爆款。');
+  if(!rows.length){lines.push('本场尚无足够事件，暂不做判断。');return lines;}
+  const count=level=>rows.filter(p=>p.level===level).length;
+  lines.push(`可判定 ${rows.length-count('insufficient')}/${rows.length}（点击≥100）：爆款 ${count('hot')}、潜在爆款 ${count('potential')}、观察 ${count('watch')}、数据不足 ${count('insufficient')}。`);
+  const names=level=>rows.filter(p=>p.level===level).slice(0,8).map(p=>`${p.seq}号`).join('、');
+  if(count('hot'))lines.push(`爆款：${names('hot')}（点击≥100，点击率与支付转化率均≥8%）。`);
+  else lines.push('爆款：暂无（需同时满足点击≥100、点击率≥8%、支付转化率≥8%）。');
+  if(count('potential'))lines.push(`潜在爆款：${names('potential')}（点击≥100，但仅一项达标）。`);
+  if(count('watch'))lines.push(`观察：${names('watch')}（点击≥100，两项均<8%）。`);
+  const low=rows.filter(p=>/累计点击不足/.test(p.levelReason||'')).length;
+  if(low)lines.push(`数据不足：${low} 个商品累计点击不足100，先继续攒数据，不贴爆款标签。`);
+  const dur=[...rows].sort((a,b)=>(b.explainDurationMs||0)-(a.explainDurationMs||0))[0];
+  if(dur){const share=totals.explainDurationMs?Math.round((dur.explainDurationMs||0)/totals.explainDurationMs*100):0;lines.push(`行为观察（不计入爆款判定）：讲解时长第一 ${dur.seq}号 ${((dur.explainDurationMs||0)/60000).toFixed(1)}分钟，占本场${share}%。`);}
+  const cards=[...rows].sort((a,b)=>(b.cardClicks||0)-(a.cardClicks||0))[0];
+  if(cards&&(cards.cardClicks||0)>0)lines.push(`弹卡最多：${cards.seq}号 ${cards.cardClicks}次（节奏参考，不等于成交转化）。`);
   return lines;
 }
 async function message(tab,m){if(tab==null)return null;try{return await chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0});}catch{return null;}}
@@ -1059,7 +1062,11 @@ async function dispatchAction(m){await init();switch(m.type){
   case 'analytics':{
     const events=state.analytics||[];
     const sid=state.runtime.session?.id;
-    const current=summarizeAnalytics(sid?events.filter(e=>e.session===sid):[]);
+    const sessionEvents=sid?events.filter(e=>e.session===sid):[];
+    const current=summarizeAnalytics(sessionEvents);
+    const hourTo=Date.now(),hourFrom=hourTo-3600000;
+    const hourEvents=(sid?sessionEvents:events).filter(e=>Number(e.at)>=hourFrom);
+    const hourSummary=summarizeAnalytics(hourEvents);
     const fields=new Map();
     for(const e of events){
       if(e.type!=='network')continue;
@@ -1069,7 +1076,7 @@ async function dispatchAction(m){await init();switch(m.type){
       fields.set(p,set);
     }
     const networkFields=[...fields.entries()].slice(0,30).map(([url,keys])=>({url,keys:[...keys].slice(0,20)}));
-    return {ok:true,count:events.length,insights:autoInsights(current.products?.length?current:summarizeAnalytics(events)),summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
+    return {ok:true,count:events.length,insights:autoInsights(current.products?.length?current:summarizeAnalytics(events)),hour:{from:hourFrom,to:hourTo,count:hourEvents.length,insights:autoInsights(hourSummary)},summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}

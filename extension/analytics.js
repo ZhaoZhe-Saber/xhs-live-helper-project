@@ -9,10 +9,15 @@ function render(){
   const cards=[['商品数',data.summary.products.length],['讲解次数',t.explainStarts||0],['讲解总时长',fmtMs(t.explainDurationMs)],['弹卡次数',t.cardClicks||0],['语音切换',t.switches||0],['抽奖',Object.entries(t.lottery||{}).map(([k,v])=>`${k} ${v}`).join(' / ')||'—']];
   $('cards').innerHTML=cards.map(([label,value])=>`<div class="card"><b>${esc(value)}</b><span>${esc(label)}</span></div>`).join('');
   $('insights').innerHTML=(data.insights||[]).map(line=>`<p class="insight-row">${esc(line)}</p>`).join('')||'<p class="empty">暂无足够数据。</p>';
+  const hour=data.hour||{};
+  const hhms=t=>t?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'—';
+  $('hour-note').textContent=hour.from?`${hhms(hour.from)}–${hhms(hour.to)} · ${hour.count||0} 条事件`:'';
+  $('hour-insights').innerHTML=(hour.insights||[]).map(line=>`<p class="insight-row">${esc(line)}</p>`).join('')||'<p class="empty">最近1小时暂无事件。</p>';
   const cur=data.current||{products:[]};
   $('session-note').textContent=cur.products?.length?`本场事件 ${cur.count||0} 条`:'未确认场次 / 尚无本场事件';
   $('products-empty').hidden=Boolean(cur.products?.length);
-  $('products').innerHTML=(cur.products||[]).map(p=>`<tr><td>${p.level==='hot'?'🔥 ':p.level==='potential'?'✨ ':''}${p.seq}号 ${esc(p.name)}</td><td>${p.explainCount}</td><td>${fmtMs(p.explainDurationMs)}</td><td>${p.cardClicks}</td><td>${p.switches}</td><td>${p.platform?.click??'—'}</td><td>${p.platform?.exposure??'—'}</td><td>${p.platform?.amount??'—'}</td><td class="level-${p.level}" title="${esc(p.levelReason||'')}">${p.level==='hot'?'爆款':p.level==='potential'?'潜在爆款':'数据不足'}</td></tr>`).join('');
+  const pct=v=>v==null||!Number.isFinite(Number(v))?'—':`${Number(v).toFixed(1)}%`;
+  $('products').innerHTML=(cur.products||[]).map(p=>`<tr><td>${p.level==='hot'?'🔥 ':p.level==='potential'?'✨ ':''}${p.seq}号 ${esc(p.name)}</td><td>${p.explainCount}</td><td>${fmtMs(p.explainDurationMs)}</td><td>${p.cardClicks}</td><td>${p.switches}</td><td>${p.platform?.click??'—'}</td><td>${p.platform?.exposure??'—'}</td><td>${p.platform?.amount??'—'}</td><td>${pct(p.hotClickRate)}</td><td>${pct(p.hotPayRate)}</td><td class="level-${p.level}" title="${esc(p.levelReason||'')}">${esc(p.levelText||'数据不足')}</td></tr>`).join('');
   renderChart();
   const nf=data.networkFields||[];
   $('network-count').textContent=nf.length?`${nf.length} 个接口路径`:'尚无网络字段';
