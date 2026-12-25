@@ -126,3 +126,11 @@
 - 用户指出两块控制拥挤：为 #comments-row 增加 margin-top/padding-top 10px 与细分隔线；400x900 截图复核通过。
 - “要一次稳稳命中”：v1.3.6 在 background 语音路径检查 activeTask；本次进一步让 TaskQueue.switchTo 对同一商品 active/pending 幂等（不 generation++）；导出 isActiveProductSwitch，单测验证重复 switchTo 不取消在途任务。partial+final 不再二次取消。
 - Talk-Track 第三轮：默认一句主推（不编号），行业方法采集（抖音珠宝好内容手册、服装优质四步、饰品卖状态）→ 单句浓缩；27号一句演练。
+
+## v1.3.8（2026-12-25，四小时真机直播反馈）
+
+- 抽奖四次台账：19:00 elapsed 169.9s / 20:00 200.6s / 21:00 missed-waiting-lock / 22:00 160.5s，全部超时；高度符合 Chrome hidden-tab intensive throttling 将 content 的 sleep 拉长到分钟级。修：content sleep 改用 Dedicated Worker `timer-worker.js`，manifest web_accessible_resources；等待锁门槛 5s→30s。
+- 双大屏：优先当前激活的 screen tab（sidepanel resolveScreenTabId & background pickTab），verify 实际绑定激活 tab；新增浏览器回归测试。
+- 解耦：auto comments 不再需要 enabled/start；q busy 时 retry 20×1.5s；content actionChain 串行 execute/lottery-direct/send-comment，语音等待不取消。
+- 抽奖必填项：lotteryRequiredProblems 输出字段名，lotterySnapshot/ reason 与 prepare快速返回；日志“抽奖抽屉必填项未填：…”。
+- 自动归档：shutdown archiveSession → state.archives 最近30场 summary/products/transcripts，analytics 页历史场次 + 下载 JSON。

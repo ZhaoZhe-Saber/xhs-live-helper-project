@@ -136,6 +136,9 @@
       const current=findLotteryPanel();
       if(!current||current.button!==button||!button.isConnected)return {ok:false,reason:'抽奖窗口或按钮已变化，本次未提交。'};
       if(disabled(button)){
+        const problems=lotteryRequiredProblems(current.panel);
+        if(problems.fields.length)return {ok:false,reason:`抽奖抽屉必填项未填：${problems.fields.join('、')}；本次未提交。`};
+        if(problems.errors.length)return {ok:false,reason:`抽奖抽屉校验未通过：${problems.errors.join('；')}；本次未提交。`};
         const required=[...current.panel.querySelectorAll('input[type="checkbox"]:not(:checked),input[type="radio"]:not(:checked)')].filter(e=>visible(e)&&(e.required||e.getAttribute('aria-required')==='true'));
         disabledReason=required.length?'抽奖面板有未勾选的必填项，请人工确认后重试。':'「确定发起」按钮仍处于禁用状态，请检查千帆必填项/抽奖配置。';
         await sleep(250);continue;
@@ -199,6 +202,41 @@
   function finalVisible(){
     return docs().some(doc=>[...doc.querySelectorAll('button,[role="button"],a,span,div')].some(e=>visible(e)&&LOTTERY_FINAL.test(clean(e))));
   }
+  // Diagnose empty required fields in the vendor lottery drawer without touching
+  // the form. The log must say WHICH field is missing, not just “按钮禁用”.
+  function lotteryRequiredProblems(panel){
+    const fields=[],errors=[];if(!panel)return {fields,errors};
+    const els=[...panel.querySelectorAll('input,textarea,select,[role="combobox"]')].filter(visible);
+    const nameOf=el=>{
+      const a=(el.getAttribute('aria-label')||'').trim();if(a)return a.slice(0,24);
+      const ph=(el.getAttribute('placeholder')||'').trim();if(ph)return ph.slice(0,24);
+      if(el.id){const lbl=[...panel.querySelectorAll('label')].find(l=>l.getAttribute('for')===el.id);if(lbl)return clean(lbl).replace(/\s*[*＊]+\s*/g,'').slice(0,24)||el.id;}
+      const item=el.closest('[class*="form-item"],[class*="formItem"],label,[role="group"]')||el.parentElement;
+      const lbl=item?.querySelector('label');if(lbl)return clean(lbl).replace(/\s*[*＊]+\s*/g,'').slice(0,24);
+      return (el.getAttribute('name')||el.type||'必填项').slice(0,24);
+    };
+    const required=el=>{
+      if(el.required||el.getAttribute('aria-required')==='true')return true;
+      const item=el.closest('[class*="form-item"],[class*="formItem"]');
+      if(item&&item.querySelector('.ant-form-item-required,[class*="required"],[class*="Required"]'))return true;
+      if(item){const lbl=item.querySelector('label');if(lbl&&/[*＊]|必填/.test(clean(lbl)))return true;}
+      return false;
+    };
+    const radios=new Map();
+    for(const el of els)if(el.type==='radio'&&el.name&&el.checked)radios.set(el.name,true);
+    for(const el of els){
+      if(!required(el)||el.disabled||el.readOnly)continue;
+      if(el.type==='checkbox'){if(!el.checked)fields.push(nameOf(el));continue;}
+      if(el.type==='radio'){if((el.name&&radios.get(el.name))||el.checked)continue;fields.push(nameOf(el));continue;}
+      const val=String(el.value??el.getAttribute('aria-valuetext')??'').trim();
+      const txt=el.getAttribute('role')==='combobox'?clean(el):'';
+      if(!val&&(!txt||/请选择|选择|请输入/.test(txt)))fields.push(nameOf(el));
+    }
+    for(const e of panel.querySelectorAll('[role="alert"],[class*="explain-error"],[class*="form-item-explain"]')){
+      if(!visible(e))continue;const t=clean(e);if(t&&t.length<=80&&!/成功/.test(t))errors.push(t);
+    }
+    return {fields:[...new Set(fields)],errors:[...new Set(errors)].slice(0,4)};
+  }
   function lotterySnapshot(){
     const found=findLotteryPanel();
     if(!found){
@@ -208,10 +246,13 @@
     const {panel,button}=found,txt=clean(panel),blocking=/抽奖进行中|等待开奖|尚未开奖|上一场抽奖.*未/.test(txt);
     const configPresent=LOTTERY_LABELS.every(label=>txt.includes(label));
     const buttonDisabled=disabled(button);
+    const problems=lotteryRequiredProblems(panel);
     const reason=blocking?'上一场抽奖尚未结束，本次已跳过。':
+      problems.fields.length?`抽奖抽屉必填项未填：${problems.fields.join('、')}；本次未提交。`:
+      problems.errors.length?`抽奖抽屉校验未通过：${problems.errors.join('；')}；本次未提交。`:
       !configPresent?'无法确认千帆抽奖配置仍完整，已跳过；请先在千帆检查。':
       buttonDisabled?'「确定发起」按钮不可用；请检查必填项/抽奖配置。':'';
-    return {ready:!reason,blocking,configPresent,buttonDisabled,covered:!hit(button),buttonLabel:clean(button),location:found.where,reason};
+    return {ready:!reason,blocking,configPresent,buttonDisabled,missingRequired:problems.fields,validationErrors:problems.errors,covered:!hit(button),buttonLabel:clean(button),location:found.where,reason};
   }
   function lotteryFields(panel){
     // Compare the configured form without ever returning field values.
@@ -283,7 +324,27 @@
     if(full){out.products=rows().map(row=>{const p=rowData(row),b=buttons(row);return {...p,explain:b.explain.map(label),card:b.card.map(label)};});out.media=docs().flatMap(d=>[...d.querySelectorAll('video,audio')].map(e=>({tag:e.localName,paused:e.paused,muted:e.muted,readyState:e.readyState})));}
     return out;
   }
-  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  // Hidden tabs: Chrome intensive timer throttling can delay setTimeout up to
+  // ONE MINUTE after ~5 min hidden. Voice/switch/lottery use sleeps here; this
+  // caused 160-200s lottery elapsed and sluggish switches. Dedicated Worker
+  // timers are exempt. Fall back to normal setTimeout only if worker fails.
+  let timerWorker=null,timerSeq=0;const timerWaiters=new Map();
+  function fallbackTimers(){for(const [id,resolve] of timerWaiters){timerWaiters.delete(id);setTimeout(resolve,0);}}
+  function ensureTimerWorker(){
+    if(timerWorker)return timerWorker;
+    try{
+      timerWorker=new Worker(chrome.runtime.getURL('timer-worker.js'));
+      timerWorker.onmessage=e=>{const fn=timerWaiters.get(e.data);if(fn){timerWaiters.delete(e.data);fn();}};
+      timerWorker.onerror=()=>{try{timerWorker?.terminate();}catch{}timerWorker=null;fallbackTimers();};
+      return timerWorker;
+    }catch{return null;}
+  }
+  const sleep=ms=>new Promise(resolve=>{
+    const worker=ensureTimerWorker();
+    if(!worker){setTimeout(resolve,Math.max(0,ms));return;}
+    const id=++timerSeq;timerWaiters.set(id,resolve);
+    try{worker.postMessage({id,ms:Math.max(0,ms)});}catch{timerWaiters.delete(id);setTimeout(resolve,Math.max(0,ms));}
+  });
   // Second-stage data probe: pull every visible leaf text that looks like a live
   // metric (click/pay/convert/exposure ...) so the user can copy and verify what
   // the platform actually exposes on the current page.
@@ -616,12 +677,17 @@
       return {ok:true};
     }catch(error){return {ok:false,reason:String(error?.message||error).slice(0,80)};}
   }
+  // One shared DOM mutation queue for switch/card/lottery/comment. Background
+  // already avoids scheduling comments during an active product task; this is
+  // the last-line guard so a voice switch arriving mid-comment WAITS (not fails).
+  let actionChain=Promise.resolve();
+  function serialAction(fn){const next=actionChain.then(fn,fn);actionChain=next.catch(()=>{});return next;}
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(sender.id!==chrome.runtime.id||m?.to!=='content')return;
     if(m.type==='ping'){reply({ok:true,boot,version:QF_VERSION});return;}
     if(m.type==='stop'){armed=null;cancelEpoch++;watching=false;stopHeartbeat();stopPort();reply({ok:true});return;}
     (async()=>{
-      if(m.type==='send-comment')return await sendComment(String(m.text||''));
+      if(m.type==='send-comment')return await serialAction(()=>sendComment(String(m.text||'')));
       if(m.type==='snapshot')return {ok:true,data:await snapshot(!!m.full,!!m.lottery)};
       if(m.type==='data-probe'){const probe=await probeWithSkuTab();return {ok:true,at:Date.now(),rows:probe.rows,bySku:probe.bySku};}
       if(m.type==='explain-state')return {ok:true,rows:rows().map(row=>{const p=rowData(row),b=buttons(row);return {id:p.id,seq:p.seq,explaining:b.explain.some(explaining)};}).filter(x=>x.explaining)};
@@ -641,8 +707,8 @@
         armed={...m,expires:Date.now()+Math.min(60000,Math.max(4000,Number(m.ttl)||4000))};
         return {ok:true};
       }
-      if(m.type==='execute')return await execute(m);
-      if(m.type==='lottery-direct')return await lotteryDirect(m);
+      if(m.type==='execute')return await serialAction(()=>execute(m));
+      if(m.type==='lottery-direct')return await serialAction(()=>lotteryDirect(m));
       return {ok:false};
     })().then(reply,e=>reply({ok:false,message:e.message}));return true;
   });

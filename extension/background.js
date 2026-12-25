@@ -2,7 +2,7 @@ import {TaskQueue,Deduper,normalize,parseCommand,matchProductText,hasTriggerPhra
 import accepted from './acceptance.js';
 const q=new TaskQueue(),deduper=new Deduper();let state,initialized,queue=Promise.resolve(),clock=null,pumping=false,tickBusy=false,epoch=0,lastTickAt=0,disconnectSince=0;
 let cardTimer=null,cardMisses=0,lastCardClick=0,nextCardAt=0,networkLastKey='',networkLastAt=0,platformProbeAt=0,platformProbePending=false;
-const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[]};
+const initial={binding:null,aliases:{},mainAliases:{},rules:defaultRules(),logs:[],ledger:{},analytics:[],archives:[]};
 let audioGeneration=0, preparingModel=false, voiceRequest=0, pendingCapture=null, actionActor='auto', triggerUntil=0, pendingTarget=null, lastAudio=null, audioRetryAt=0, sessionSince=0, capturePromise=null, wantListening=false, audioRecoveryAttempts=0, audioRecoveryTimer=null, lastAudioTickAt=0;
 async function rememberCapture(tabId,streamId){pendingCapture={tabId,streamId,at:Date.now()};try{await chrome.storage.session.set({pendingCapture});}catch{}}
 async function takeCapture(tabId){
@@ -84,14 +84,14 @@ async function init(){
       await stopAudio();
       await chrome.alarms.clear('qf-recovery');
     }
-    if(r.autoComments&&r.enabled&&r.session)await ensureCommentAlarms();else await clearCommentAlarms();
+    if(r.autoComments&&r.session)await ensureCommentAlarms();else await clearCommentAlarms();
     await save();
     void saveRuntime();
   })();
   return initialized;
 }
 let saveTail=Promise.resolve();
-const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger,analytics:state.analytics}}));return saveTail;};
+const save=()=>{saveTail=saveTail.catch(()=>{}).then(()=>chrome.storage.local.set({config:{binding:state.binding,aliases:state.aliases,mainAliases:state.mainAliases,rules:state.rules,logs:state.logs,ledger:state.ledger,analytics:state.analytics,archives:state.archives}}));return saveTail;};
 const serial=fn=>{const p=queue.then(fn,fn);queue=p.catch(()=>{});return p;};
 async function log(text,level='info'){
   const now=Date.now(),last=state.logs[0];
@@ -110,6 +110,17 @@ function recordExplainEnd(product){
   if(!product?.id)return;
   const open=state.analytics.findLast(e=>e.type==='explain-start'&&e.id===product.id&&!e.closed);
   if(open){open.closed=true;recordAnalytics({type:'explain-end',id:product.id,seq:product.seq,name:product.name,startedAt:open.at,durationMs:Date.now()-open.at});}
+}
+// Auto-archive one compact summary per live session when that session ends/reconfirms.
+// Local-only, capped at 30; no raw platform payload, no new permission.
+function archiveSession(session){
+  if(!session?.id)return;
+  const events=(state.analytics||[]).filter(e=>e.session===session.id);
+  if(!events.length)return;
+  const summary=summarizeAnalytics(events),ats=events.map(e=>Number(e.at)).filter(Number.isFinite);
+  const rec={id:session.id,room:session.room||'',startLabel:session.startLabel||'',startedAt:ats.length?Math.min(...ats):null,archivedAt:Date.now(),count:summary.count,totals:summary.totals,products:summary.products,transcripts:(state.runtime?.voiceFinals||[]).slice(-200).map(x=>({at:x.at,text:x.text}))};
+  state.archives=[...(state.archives||[]).filter(x=>x.id!==rec.id),rec].sort((a,b)=>(a.startedAt||0)-(b.startedAt||0)).slice(-30);
+  void save();
 }
 async function message(tab,m){if(tab==null)return null;try{return await chrome.tabs.sendMessage(tab,{to:'content',...m},{frameId:0});}catch{return null;}}
 async function lotteryNewTab(before,entry){
@@ -151,17 +162,24 @@ async function currentTab(){
 }
 async function pickTab(kind){
   const path=kind==='control'?'/live_center_control':'/iframe/live_screen/operation';
+  const isPath=tab=>{try{const u=new URL(tab?.url||'about:blank');return u.origin==='https://ark.xiaohongshu.com'&&u.pathname===path;}catch{return false;}};
+  // Two big-screen tabs are common (商品 + 流量). For the audio/data screen,
+  // use the one the operator is LOOKING AT now, even if runtime.screenTab still
+  // points to the other screen from an earlier confirmation. Otherwise verify
+  // binds the wrong tab and the data probe/voice setup appears “empty”.
+  if(kind==='screen'){
+    const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
+    if(isPath(active))return active;
+  }
   const preferred=kind==='control'?state?.runtime.controlTab:state?.runtime.screenTab;
   if(preferred!=null){
     const tab=await chrome.tabs.get(preferred).catch(()=>null);
-    if(tab?.url?.startsWith('https://ark.xiaohongshu.com/'))return tab;
+    if(isPath(tab))return tab;
   }
-  const active=(await chrome.tabs.query({active:true,currentWindow:true}))[0];
-  if(active?.url?.startsWith('https://ark.xiaohongshu.com/')){
-    try{if(new URL(active.url).pathname===path)return active;}catch{}
-  }
+  const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
+  if(isPath(active))return active;
   const tabs=await chrome.tabs.query({}).catch(()=>[]);
-  return tabs.find(tab=>{try{return tab.url?.startsWith('https://ark.xiaohongshu.com/')&&new URL(tab.url).pathname===path;}catch{return false;}})||null;
+  return tabs.find(isPath)||null;
 }
 async function stopAudio(){
   audioGeneration++;
@@ -193,7 +211,7 @@ async function shutdown(reason='所有自动操作已停止。',quiet=false,pres
   wantListening=false;audioRecoveryAttempts=0;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}
   epoch++;q.stop();stopCardLoop();voiceSnapshot=null;
   if(!preserveCapture){pendingCapture=null;try{await chrome.storage.session.remove('pendingCapture');}catch{}}
-  if(!state)return;const r=state.runtime;if(r.current)recordExplainEnd(r.current);r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;r.autoComments=false;clock=null;
+  if(!state)return;const r=state.runtime;if(r.current)recordExplainEnd(r.current);archiveSession(r.session);r.enabled=false;r.session=null;r.current=null;r.productTrial=null;r.liveWrites=null;r.cardPaused=false;r.autoComments=false;clock=null;
   await Promise.all([message(r.controlTab,{type:'stop'}),message(r.controlTab,{type:'unwatch'}),message(r.screenTab,{type:'unwatch'})]);
   await clearCommentAlarms();
   await stopAudio();
@@ -250,8 +268,9 @@ async function autoEnableComments(){
   const r=state.runtime;
   if(!r?.session)return;
   try{
-    if(!r.enabled)await start();
-    if(!r.enabled||!r.session)return;
+    // Auto comments are an independent line: they must NOT require voice
+    // control/listening or start() to be turned on. gate() still verifies the
+    // confirmed live session before every send.
     r.autoComments=true;
     await ensureCommentAlarms();
     await log('本场已默认启用：定时自动评论。','info','manual');
@@ -346,7 +365,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   if(task.kind==='lottery'){
     r.pageLock='lottery';
     try{
-      const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=5000){entry.status='missed-waiting-lock';await save();await log('任务等待后已过时，本次抽奖不补发。','warn');return{ok:false,skipped:true};}
+      const key=task.job.key,entry=state.ledger[key];if(!entry||entry.status!=='claimed')return{ok:false};if(Date.now()-entry.at>=30000){entry.status='missed-waiting-lock';await save();await log('抽奖任务等待超过30秒，本次不补发。','warn');return{ok:false,skipped:true};}
       entry.status='dispatched';entry.dispatchedAt=Date.now();await save();if(cancelled())return{ok:false};
       const beforeTabs=new Set((await chrome.tabs.query({})).map(t=>t.id));
       let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+90000,config:liveLottery?permit.lotteryConfig:null});
@@ -800,7 +819,7 @@ async function dispatchAction(m){await init();switch(m.type){
   case 'comments-toggle':{
     const r=state.runtime;
     if(m.enabled){
-      if(!r.enabled||!r.session)throw Error('请先确认本场直播并开启自动操作。');
+      if(!r.session)throw Error('请先确认本场直播。');
       r.autoComments=true;
       await ensureCommentAlarms();
       await log('自动评论已开启：每2分钟一条买二送一/福袋，每3分钟一条关注/上新/整点抽奖。','info','manual');
@@ -1001,7 +1020,7 @@ async function dispatchAction(m){await init();switch(m.type){
       fields.set(p,set);
     }
     const networkFields=[...fields.entries()].slice(0,30).map(([url,keys])=>({url,keys:[...keys].slice(0,20)}));
-    return {ok:true,count:events.length,summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
+    return {ok:true,count:events.length,archives:state.archives||[],summary:summarizeAnalytics(events),current:classifyHotProducts(current),hot:classifyHotProducts(summarizeAnalytics(events)),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}
@@ -1087,12 +1106,17 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   }));
   result.then(data=>reply({ok:true,data}),e=>reply({ok:false,message:e.message}));return true;
 });
-async function sendScheduledComment(name){
+async function sendScheduledComment(name,attempt=0){
   await init();
   const c=AUTO_COMMENTS.find(x=>x.name===name);if(!c)return;
-  const r=state?.runtime;if(!r?.autoComments||!r.enabled||!r.session)return;
-  // Never interfere with an in-flight switch/card/lottery action.
-  if(r.pageLock||q.busy||q.activeKind||q.pendingSwitch||q.pendingLottery)return;
+  const r=state?.runtime;if(!r?.autoComments||!r.session)return;
+  // Independent line: never require enabled/listening. If a product/lottery
+  // action is in flight, WAIT (retry) rather than dropping the comment; voice
+  // and lottery still have priority, comments do not block or cancel them.
+  if(r.pageLock||q.busy||q.activeKind||q.pendingSwitch||q.pendingLottery){
+    if(attempt<20)setTimeout(()=>{commentQueue=commentQueue.then(()=>sendScheduledComment(name,attempt+1)).catch(()=>{});},1500);
+    return;
+  }
   try{
     const {control,screen}=await fresh();
     const error=gate(state.binding,r.session,control,screen);if(error)return;

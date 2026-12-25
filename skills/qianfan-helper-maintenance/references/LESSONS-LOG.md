@@ -102,3 +102,10 @@
 - 用户看到的是“拥挤”：给 `#comments-row` 明确 margin/padding/分隔线，而不是解释功能；用 400×900 截图复核。
 - Talk-Track 不是越长越专业：一句主推句只留一个可视细节 + 一个结果；“精致/高级感”等抽象词是欠账，不是卖点。
 - 行业学习只取方法（细节可视化、结构/工艺、戴上后的状态），不能把“天然/功效/风水寓意”等外部说法当本商品事实。
+
+### v1.3.8 教训（四小时真机直播）
+- 160–200 秒的“超时”不是 deadline 不够长，而是 content 的 `setTimeout` 在隐藏控制页被 Chrome intensive throttling 拉成分钟级。**所有业务等待都在 content 里，必须把计时迁到 Dedicated Worker**（豁免 hidden-tab 节流）；否则卡点越修越慢。
+- 两个大屏标签（商品/流量）不是等价：**用户正在看的那个才是要绑定/确认的 screen**；只按旧 screenTab 或 tab 顺序会绑错，数据/音频看起来“没有信息”。
+- “解耦”不是跳过：comments 不应依赖 enabled/listening，也不应在 q.busy 时永久丢；应 retry + 串行 DOM 队列；语音应等待而非取消。
+- 必填项报错必须带**字段名**，不是“按钮禁用”。`lotteryRequiredProblems` 从 aria-label/placeholder/label/scoped form item 取名字。
+- 存档要小：每场只存 summary+products+最近 transcripts，30场上限；不存原始平台报文。场次结束/重确认时`archiveSession`自动写。

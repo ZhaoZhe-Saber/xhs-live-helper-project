@@ -106,8 +106,13 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.7）
+## 7. 当前交接状态（截至 v1.3.8）
 
+- **v1.3.8 根治“抽奖 160–200 秒后 skipped”+语音迟滞：隐藏标签页定时器节流**。四小时直播台账：19:00 elapsed 169.9s、20:00 200.6s、22:00 160.5s，均 >90s deadline；21:00 missed-waiting-lock。根因高度符合 Chrome hidden-tab intensive throttling（隐藏 5min 后主线程 setTimeout 可滞后 1min）：content 的 `waitForLotteryPanel(12s)/prepare(9s)` 每次 `sleep(150/120/250ms)` 被串成分钟级等待 → 超过 90s → 内容最终返回“超时”。修：content `sleep` 改用 **Dedicated Worker 定时器**（`timer-worker.js`，Chrome 豁免 hidden-tab 节流；web_accessible_resources 已加，失败回退原 setTimeout）；所有 switch/card/lottery 的等待一并受益。另在 `task.kind lottery` 的等待锁门槛 5s→30s，减少 `missed-waiting-lock`。
+- **v1.3.8 双大屏（商品/流量）**：`pickTab('screen')` 与 sidepanel `resolveScreenTabId` 改为**优先当前激活的 screen tab**，再 hint，再第一个；`verify` 会把 runtime.screenTab 改成实际确认的那个 tab. 避免绑到旧/另一个大屏导致数据探测/音频看起来为空；新增浏览器测试：两个同房间 screen tab，激活哪个就绑哪个，切回能恢复。
+- **v1.3.8 语音/抽奖/自动评论解耦**：Auto comments 不再依赖 `enabled/listening`，也不调用 `start()`；只依赖已确认会话+live gate；toggle 只要求 session。comment 在 q.busy/pageLock 时 **retry（20×1.5s）而非丢弃**。content 新增 `actionChain`，execute/lottery-direct/send-comment 共用 DOM mutation 串行队列：语音在评论中会**等待而不是取消**；背景侧仍让语音/抽奖优先。自动评论 2/3 分钟 alarm 自身仍串行。
+- **v1.3.8 抽奖必填项日志**：`lotteryRequiredProblems()` 扫描抽奖抽屉的 required/aria-required/.ant-form-item-required；必填空值或 aria/placeholder/label 可命名。`lotterySnapshot` 返回 `missingRequired`，`reason` 直接写“抽奖抽屉必填项未填：奖品名称、…；本次未提交。”；prepareLotteryButton 遇空必填立即返回（不再盲等9秒）；测试用 #prize required空 验证 ready:false/execute skipped/0点击/含字段名。
+- **v1.3.8 自动归档**：`state.archives`（storage.local，最多30场，摘要+商品指标+最近200 transcripts）；在 shutdown（场次结束/停止/重确认）时自动 `archiveSession`；analytics 页新增“历史场次（自动归档）”列表、每场“下载归档”JSON。无需手动抄；每场数据留存。
 - **v1.3.7 “一次稳稳命中”再加一层不变量**：`TaskQueue.switchTo` 对**同一商品在途/排队中**变为幂等，直接 return（不再 generation++）。导出 `isActiveProductSwitch(q,p)` 给 background 语音去重；单测验证在途时重复 switchTo 不增 generation、不取消任务、完成后 current 正确。早期 partial 与 final 对同商品只会有一次在途点击。
 - **v1.3.7 侧栏间距**：`#comments-row` 增加 `margin-top:10px;padding-top:10px;border-top:1px solid var(--line-soft)`，语音控制/最近识别/自动评论 三块有呼吸感；400×900 截图核验无横向滚动。
 - **v1.3.7 Talk-Track 第三轮（单句凝练）**：默认交付**一条主推句**，不再 1/2/3 标签；只有用户明确要三条才给 3 条不编号单句。新增行业聚合方法（抖音珠宝好内容手册的材质结构/工艺/设计/远近景，服装把“好看”拆成理由，饰品卖状态），只取方法不照抄；附 27号单句演练。新增 qianfan-talk-track 第三轮章节。

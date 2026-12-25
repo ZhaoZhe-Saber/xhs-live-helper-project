@@ -63,7 +63,7 @@ function renderStatus(){
   $('product-mode').hidden=products;
   setText('product-mode',products?'':listening?'':'先开始监听');
   $('enable-comments').checked=!!r.autoComments;
-  $('enable-comments').disabled=!r.enabled||!session;
+  $('enable-comments').disabled=!session;
   setText('comments-mode',r.autoComments?'开启 · 每2/3分钟':'关闭 · 每2/3分钟');
   $('enable-lottery').checked=lottery;
   $('enable-lottery').disabled=!lottery&&(!session||!(snapshot.next||[]).length);
@@ -227,6 +227,10 @@ let lastScreenAutoActivate=0;
 // yet. Find the already-open screen tab locally so we can switch + capture on the
 // FIRST click instead of needing a second click after verify populates screenTab.
 async function resolveScreenTabId(hint){
+  // With 商品/流量 two-screen setup, prefer the screen tab the user currently
+  // has in front. Do not auto-jump to the other screen tab and bind it.
+  const [active]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
+  try{if(active?.id!=null&&new URL(active.url||'').pathname==='/iframe/live_screen/operation')return active.id;}catch{}
   if(hint!=null){
     const tab=await chrome.tabs.get(hint).catch(()=>null);
     try{if(tab?.id!=null&&new URL(tab.url||'').pathname==='/iframe/live_screen/operation')return hint;}catch{}

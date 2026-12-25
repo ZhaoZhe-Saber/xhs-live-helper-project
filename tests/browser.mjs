@@ -24,6 +24,14 @@ try{
  await test('aliases save by ID and reject conflicts',async()=>{let r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['链子']}});assert.equal(r.ok,false);r=await message('aliases',{aliases:{abcdef000019:['链子'],abcdef000035:['耳环']}});assert.equal(r.ok,true);const cmd=(await message('test',{text:'换到链子'})).data;assert.equal(cmd.product.id,'abcdef000019');});
  await test('rules validate editable weekday/time and render preview',async()=>{let r=await message('rules',{rules:[{id:'one',days:[4],time:'18:37',enabled:true}]});assert.equal(r.ok,true);const s=(await message('state')).data;assert.equal(s.rules.length,1);assert.equal(s.next[0].ruleId,'one');r=await message('rules',{rules:[{id:'bad',days:[9],time:'26:00',enabled:true}]});assert.equal(r.ok,false);});
  await test('session confirmation rejects unconfirmed request and accepts live paired pages',async()=>{await foreground(screen);let r=await message('verify',{consent:false});assert.equal(r.ok,false);r=await message('verify',{consent:true});assert.equal(r.ok,true,r.message);const s=(await message('state')).data;assert.equal(s.runtime.session.room,'TEST_ROOM_ID_001');assert.ok(s.runtime.session.startLabel);});
+ await test('two live screen tabs: the active tab wins, stale other-screen binding is not used',async()=>{
+   const screen2=await ctx.newPage();await screen2.goto('https://ark.xiaohongshu.com/iframe/live_screen/operation?roomId=TEST_ROOM_ID_001');const screen2Id=await tabId(screen2);
+   await foreground(screen2);let r=await message('verify',{consent:true});assert.equal(r.ok,true,r.message);
+   let s=(await message('state')).data;assert.equal(s.runtime.screenTab,screen2Id);
+   await foreground(screen);r=await message('verify',{consent:true});assert.equal(r.ok,true,r.message);
+   s=(await message('state')).data;assert.equal(s.runtime.screenTab,await tabId(screen));
+   await screen2.close();
+ });
  await test('side panel renders the required workflow, product table and schedule editor',async()=>{
    await foreground(popup);
    await popup.waitForFunction(()=>document.querySelector('#connect-hint').textContent.includes('本场已确认'));
@@ -155,6 +163,13 @@ try{
    assert.equal(r.data.lottery.ready,true);assert.equal(r.data.lottery.buttonLabel,'确定发起');assert.equal(r.data.lottery.location,'top');
    assert.equal(r.data.clicked,false);assert.equal(await control.evaluate(()=>lotteryClicks),0);
  });
+ await test('empty required lottery field is reported by name and never submitted',async()=>{
+   await control.locator('#prize').evaluate(e=>{e.required=true;e.value='';e.setAttribute('aria-label','奖品名称');});
+   const r=await message('lottery-check');assert.equal(r.ok,true,r.message);assert.equal(r.data.lottery.ready,false);assert.match(r.data.lottery.reason,/必填项未填/);assert.match(r.data.lottery.reason,/奖品名称/);
+   await arm({lotteryAccepted:true});const x=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});
+   assert.equal(x.skipped,true);assert.match(x.message||'',/必填项未填/);assert.match(x.message||'',/奖品名称/);assert.equal(await control.evaluate(()=>lotteryClicks),0);
+   await control.locator('#prize').evaluate(e=>{e.required=false;e.value='用户已配置奖品';e.removeAttribute('aria-label');});
+  });
  await test('missing existing draw configuration field causes safe skip',async()=>{
    const fields=control.locator('.qianfan-lottery-drawer p'),old=await fields.textContent();
    await fields.evaluate(e=>e.textContent='参与条件设置　奖品类型　抽奖口令　奖品名称　抽奖时间　过滤设置');
