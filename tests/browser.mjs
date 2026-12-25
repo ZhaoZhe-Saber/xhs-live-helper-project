@@ -170,6 +170,18 @@ try{
    assert.equal(x.skipped,true);assert.match(x.message||'',/必填项未填/);assert.match(x.message||'',/奖品名称/);assert.equal(await control.evaluate(()=>lotteryClicks),0);
    await control.locator('#prize').evaluate(e=>{e.required=false;e.value='用户已配置奖品';e.removeAttribute('aria-label');});
   });
+ await test('empty default lottery drawer is auto-filled with operator template then submitted once',async()=>{
+   const beforeClicks=await control.evaluate(()=>lotteryClicks);
+   const html='<div id="auto-lottery-test"><label><input type="radio" name="q-condition" value="follow" checked>关注主播</label><label><input type="radio" name="q-condition" value="code">输入口令</label><label><input type="radio" name="q-prize-type" value="real" checked>实物奖品</label><label><input type="radio" name="q-prize-type" value="virtual">虚拟奖品</label><label><input type="radio" name="q-duration" value="1" checked>1分钟</label><label><input type="radio" name="q-duration" value="10">10分钟</label><label><input type="radio" name="q-filter" value="none" checked>不过滤</label><label><input type="radio" name="q-filter" value="yes">过滤</label><label for="auto-code">抽奖口令</label><input id="auto-code"><label for="auto-name">奖品名称</label><input id="auto-name" required><label for="auto-count">奖品个数</label><input id="auto-count" type="number" required></div>';
+   await control.locator('#dialog').evaluate((e,html)=>e.insertAdjacentHTML('beforeend',html),html);
+   await arm({lotteryAccepted:true});const x=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});
+   assert.equal(x.ok,true,x.message);assert.equal(x.autofilled,true);assert.match(x.message,/自动补齐/);
+   const v=await control.evaluate(()=>({code:document.querySelector('#auto-code').value,name:document.querySelector('#auto-name').value,count:document.querySelector('#auto-count').value,cond:document.querySelector('input[name="q-condition"]:checked').value,ptype:document.querySelector('input[name="q-prize-type"]:checked').value,dur:document.querySelector('input[name="q-duration"]:checked').value,filter:document.querySelector('input[name="q-filter"]:checked').value}));
+   assert.deepEqual(v,{code:'又拍了一单 好好看~',name:'随单发 随机饰品一个',count:'1',cond:'code',ptype:'virtual',dur:'10',filter:'yes'});
+   assert.equal(await control.evaluate(()=>lotteryClicks),beforeClicks+1);
+   await control.locator('#auto-lottery-test').evaluate(e=>e.remove());
+   await control.evaluate(n=>{lotteryClicks=n;},beforeClicks);await control.locator('#dialog').evaluate(e=>e.hidden=false);
+  });
  await test('missing existing draw configuration field causes safe skip',async()=>{
    const fields=control.locator('.qianfan-lottery-drawer p'),old=await fields.textContent();
    await fields.evaluate(e=>e.textContent='参与条件设置　奖品类型　抽奖口令　奖品名称　抽奖时间　过滤设置');

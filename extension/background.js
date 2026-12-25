@@ -391,7 +391,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
       const beforeTabs=new Set((await chrome.tabs.query({})).map(t=>t.id));
       let res=await message(r.controlTab,{type:'execute',kind:'lottery',token,boot:s.controlBoot,allowWrite:liveLottery,openIfClosed:Boolean(r.liveWrites?.lottery&&r.enabled&&r.session),deadline:entry.at+90000,config:liveLottery?permit.lotteryConfig:null});
       if(liveLottery&&res&&!res.ok&&!res.uncertain&&!res.dry){const direct=await lotteryNewTab(beforeTabs,entry);if(direct)res=direct;}
-      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.elapsedMs=entry.endedAt-entry.at;entry.clickedAt=res?.clickedAt;entry.message=res?.message||'页面无响应，结果不明，不重试。';lotteryResult=res;
+      entry.status=res?.ok?(res.dry?'dry-run':'success'):res?.uncertain?'uncertain':res?.skipped?'skipped':'failed';entry.endedAt=Date.now();entry.elapsedMs=entry.endedAt-entry.at;entry.clickedAt=res?.clickedAt;entry.autofilled=res?.autofilled===true;entry.message=res?.message||'页面无响应，结果不明，不重试。';lotteryResult=res;
       // A skipped duplicate/lookup after a nearby successful lottery must not be
       // shown as an error; it misleads the operator into thinking the draw failed.
       let duplicateAfterSuccess=false;

@@ -140,3 +140,7 @@
 - 用户反馈蕾丝金环(45)/钻镶十字(72)没识别。存储原话：`语音未命中：换到蕾丝精粉给你们去搭一下啊 → no-match`；matchProductText(蕾丝精粉)本身 near .825，但前缀重试阈值 .88 拒绝。修：阈值 .80 + 加 ASR别名 蕾丝精粉/金粉等 + 钻镶十字变体（钻石十字/钻向十字/装钻十字…），测试覆盖。
 - 用户反馈归档太占本地内存：v1.3.8 归档30场×200transcripts；改 12场×30transcripts，init 自动裁旧，另加 autoInsights 自动复盘（覆盖/时长/弹卡/节奏），analytics 新增自动复盘区。
 - 数据探测仍未取到 SKU：CSV56商品平台列全空。修：probePlatform 改为 control + 所有同房间 screen tabs；probeWithSkuTab 的已有bySku必须含具体平台指标；tab查找加覆盖 class/top<320 文本兜底；parseScreenProductTable 扫 docs() 含iframe；data-probe 返回 debug，runtime.platformProbe 进诊断。未真实页面复验，待下一轮诊断。
+
+## v1.3.10（2026-12-25 晚）
+
+- 用户确认前一晚抽奖失败根因是抽屉为空（奖品名称/个数为空导致未自动触发并报错）。新增 autoFillLotteryDefaults：仅当奖品名称+奖品个数都空时，按截图填 输入口令/虚拟奖品/抽奖口令“又拍了一单 好好看~”/奖品名称“随单发 随机饰品一个”/个数1/10分钟/过滤，再走原有安全准备点击确定发起。手动有值的不覆盖；主 lottery + lottery-direct 都支持；成功消息带“已自动补齐模板并…”，ledger.autofilled。新增浏览器测试：空抽屉自动填→成功点击1次、字段值完全正确；旧队列测试仍通过。

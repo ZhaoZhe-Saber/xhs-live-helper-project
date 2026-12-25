@@ -106,8 +106,9 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.9）
+## 7. 当前交接状态（截至 v1.3.10）
 
+- **v1.3.10 抽奖自动补齐默认模板**：确认了失败根因是抽奖抽屉为空（奖品名称/个数空）。`autoFillLotteryDefaults(panel)` 仅在**奖品名称和奖品个数都为空**时执行，绝不覆盖已配置的真实奖品；按用户确认截图填：参与条件 输入口令 → 奖品类型 虚拟奖品 → 抽奖口令 `又拍了一单 好好看~` → 奖品名称 `随单发 随机饰品一个` → 奖品个数 1 → 抽奖时间 10分钟 → 过滤。填写后重新走 lotterySnapshot/prepare 安全校验；成功消息前缀“已自动补齐模板并…”，ledger 加 `autofilled`。主 lottery 和 lottery-direct（新标签页）都支持；用户手动配置的抽屉保持不变。浏览器测试验证填值、单选、1次点击。
 - **v1.3.9 数据探测全大屏 + 诊断**：`probePlatform()`/`data-probe` 不再只查 control+screenTab，而是 control + **所有同房间 screen tabs**（自动 attach content），因此商品/流量双大屏下能读到 SKU 表。`probeWithSkuTab` 只在已有 exposure/click/amount/payPeople/sold 才算有平台数据；否则点页面「商品」tab（含未命名 class 的兜底 leaf 文本查找，top<320）；parseScreenProductTable 扫描 `docs()` 含iframe。data-probe 返回 `debug`（tab 候选数、是否点击、tables、bySku），写入 runtime.platformProbe 并进诊断文本。
 - **v1.3.9 归档瘦身**：30场/200transcripts → **12场/30 transcripts**；init 时自动裁掉旧大归档。`autoInsights` 自动生成本场复盘（指标覆盖、讲解时长第一、弹卡最多、弹卡节奏）；analytics 页新增“自动复盘”和带 insights 的归档 JSON。
 - **v1.3.9 语音补漏**：`蕾丝金环` ASR别名加 `蕾丝精粉/蕾丝金粉/雷丝…`；`钻镶十字` 加 `钻石十字/钻向十字/装钻十字…`；前缀重试阈值 .88→.80（仅4/6/8前缀，fuzzy主match也失败且强触发才走）；测试 `换到蕾丝精粉给你们去搭一下啊`→45号，`换到钻石十字…`→72号。

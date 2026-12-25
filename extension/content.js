@@ -448,11 +448,79 @@
     await sleep(120);
     return true;
   }
+  // The vendor opens with a nearly-empty drawer (关注主播/实物奖品/空奖品名/
+  // 空个数/1分钟/不过滤). The operator's confirmed template is the screenshot:
+  // 输入口令 · 虚拟奖品 · “又拍了一单 好好看~” · “随单发 随机饰品一个” · 1个
+  // · 10分钟 · 过滤. Fill this template ONLY when 奖品名称 and 奖品个数 are both
+  // blank, so a manually configured real prize is never overwritten.
+  const LOTTERY_TEMPLATE={condition:'输入口令',prizeType:'虚拟奖品',code:'又拍了一单 好好看~',name:'随单发 随机饰品一个',count:'1',duration:'10分钟',filter:'过滤'};
+  const nr=s=>String(s||'').replace(/\s+/g,'');
+  function lotteryInput(panel,label){
+    for(const el of panel.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]),textarea')){
+      if(!visible(el))continue;
+      if(nr(el.getAttribute('aria-label')||'')===nr(label))return el;
+      const id=el.id;if(id){const l=[...panel.querySelectorAll('label')].find(x=>x.htmlFor===id);if(l&&nr(clean(l))===nr(label))return el;}
+      const item=el.closest('.ant-form-item,[class*="form-item"],[class*="formItem"],[role="group"]');
+      const lbl=item?.querySelector('label');if(lbl&&nr(clean(lbl))===nr(label))return el;
+      if(nr(el.getAttribute('placeholder')||'')===nr(label))return el;
+    }
+    return null;
+  }
+  function lotteryOption(panel,text){
+    const norm=nr(text);
+    let target=null;
+    for(const e of panel.querySelectorAll('label,[role="radio"],button,[class*="radio"],[class*="Radio"]')){
+      if(!visible(e))continue;const t=nr(clean(e));if(t===norm){target=e;break;}
+    }
+    if(!target){
+      for(const e of panel.querySelectorAll('label,[role="radio"],button,[class*="radio"],[class*="Radio"]')){
+        if(!visible(e))continue;const t=nr(clean(e));if(t.includes(norm)&&t.length<=norm.length+4){target=e;break;}
+      }
+    }
+    if(!target)return false;
+    const input=target.querySelector('input[type="radio"]')||(target.htmlFor?panel.ownerDocument.getElementById(target.htmlFor):null)||target.closest('label')?.querySelector('input[type="radio"]');
+    if(input?.checked)return true;
+    try{(input||target).click();return true;}catch{return false;}
+  }
+  function setLotteryInput(el,value){
+    try{
+      el.focus();
+      const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+      const setter=Object.getOwnPropertyDescriptor(proto,'value')?.set;
+      if(setter)setter.call(el,value);else el.value=value;
+      el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+      el.blur();
+      return true;
+    }catch{return false;}
+  }
+  async function autoFillLotteryDefaults(panel){
+    const name=lotteryInput(panel,'奖品名称'),count=lotteryInput(panel,'奖品个数');
+    if(!name||!count||String(name.value||'').trim()||String(count.value||'').trim())return {changed:false};
+    if(!lotteryOption(panel,LOTTERY_TEMPLATE.condition))return {error:`未找到「${LOTTERY_TEMPLATE.condition}」选项`};
+    await sleep(160);
+    if(!lotteryOption(panel,LOTTERY_TEMPLATE.prizeType))return {error:`未找到「${LOTTERY_TEMPLATE.prizeType}」选项`};
+    await sleep(80);
+    const fields=[[ '抽奖口令',LOTTERY_TEMPLATE.code],['奖品名称',LOTTERY_TEMPLATE.name],['奖品个数',LOTTERY_TEMPLATE.count]];
+    for(const [label,value] of fields){
+      const el=lotteryInput(panel,label);if(!el)return {error:`未找到「${label}」输入框`};
+      if(!setLotteryInput(el,value))return {error:`无法填写「${label}」`};
+      await sleep(90);
+    }
+    if(!lotteryOption(panel,LOTTERY_TEMPLATE.duration))return {error:`未找到「${LOTTERY_TEMPLATE.duration}」选项`};
+    await sleep(80);
+    if(!lotteryOption(panel,LOTTERY_TEMPLATE.filter))return {error:`未找到「${LOTTERY_TEMPLATE.filter}」选项`};
+    await sleep(260);
+    return {changed:true};
+  }
   async function lotteryDirect(m){
     const deadline=()=>!m.deadline||Date.now()<m.deadline;
-    const panel=findLotteryPanel();
+    let panel=findLotteryPanel();
     if(!panel||!panel.button)return {ok:false,skipped:true,message:'新标签页未读到抽奖窗口或「确定发起」。'};
     if(!deadline())return {ok:false,skipped:true,message:'抽奖任务已超时。'};
+    const af=await autoFillLotteryDefaults(panel.panel);
+    if(af.error)return {ok:false,skipped:true,message:`自动补齐抽奖设置失败：${af.error}`};
+    const directPrefix=af.changed?'已自动补齐模板并':'';
+    if(af.changed){await sleep(260);panel=findLotteryPanel();if(!panel||!panel.button)return {ok:false,skipped:true,message:'自动补齐后未读到抽奖窗口或「确定发起」。'};}
     await ensureLotteryFilter(panel.panel);
     const prepared=await prepareLotteryButton(panel.button);
     if(!prepared.ok)return {ok:false,skipped:true,message:prepared.reason};
@@ -461,9 +529,9 @@
     const before=lotteryFeedbackBefore();button.click();
     for(let i=0;i<25;i++){await sleep(100);
       const alerts=lotteryFeedbackSince(before);
-      if(alerts.some(t=>/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(t)))return {ok:true,clickedAt:Date.now(),closed:true,message:'新标签页确认抽奖发起成功。'};
+      if(alerts.some(t=>/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(t)))return {ok:true,clickedAt:Date.now(),closed:true,autofilled:af.changed,message:`${directPrefix}新标签页确认抽奖发起成功。`};
       if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'新标签页提示抽奖失败，本次不重试。'};
-      if(!findLotteryPanel())return {ok:true,clickedAt:Date.now(),closed:true,message:'新标签页抽奖窗口已关闭，按已发起处理。'};
+      if(!findLotteryPanel())return {ok:true,clickedAt:Date.now(),closed:true,autofilled:af.changed,message:`${directPrefix}新标签页抽奖窗口已关闭，按已发起处理。`};
     }
     const closed=await closeLotteryPanel();
     return {ok:false,uncertain:true,closed,message:closed?'新标签页无法确认抽奖结果，已关闭抽奖窗口；请人工检查。':'新标签页无法确认抽奖结果，不重试。'};
@@ -499,6 +567,19 @@
           if(opened.error)return {ok:false,skipped:true,message:opened.error};
           openedByUs=opened.opened;
         }
+        // If the drawer is still the untouched/default state (奖品名称 and
+        // 奖品个数 both blank), fill the operator's confirmed default template
+        // once, never overwrite a real user-entered prize. This runs only in a
+        // live authorized lottery, after the deadline/safety checks.
+        let lotteryAutofilled=false;
+        if(m.allowWrite&&armed.lotteryAccepted){
+          const beforeFill=findLotteryPanel();
+          if(beforeFill){
+            const af=await autoFillLotteryDefaults(beforeFill.panel);
+            if(af.error){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:`自动补齐抽奖设置失败：${af.error}`};}
+            if(af.changed){lotteryAutofilled=true;await sleep(260);}
+          }
+        }
         const l=lotterySnapshot();
         if(!l.ready&&!l.buttonDisabled){
           if(openedByUs)await closeLotteryPanel();
@@ -524,15 +605,16 @@
         const before=lotteryFeedbackBefore();
         const clickedAt=Date.now();
         button.click();
+        const autoPrefix=lotteryAutofilled?'已自动补齐模板并':'';
         for(let i=0;i<25;i++){await sleep(100);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。'};
           const alerts=lotteryFeedbackSince(before);
           if(alerts.some(t=>/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(t))){
             const where=panel.where==='iframe'?'iframe 内':'当前页面';
             const closed=await closeLotteryPanel();
-            return {ok:true,clickedAt,closed,where:panel.where,message:closed?`抽奖页面确认发起成功，已自动关闭窗口（${where}）。`:`抽奖页面确认发起成功（${where}）。`};
+            return {ok:true,clickedAt,closed,where:panel.where,autofilled:lotteryAutofilled,message:`${autoPrefix}${closed?`抽奖页面确认发起成功，已自动关闭窗口（${where}）。`:`抽奖页面确认发起成功（${where}）。`}`};
           }
           if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。'};
-          if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,message:'提交后抽奖窗口已关闭，按已发起处理，不重试。'};
+          if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,autofilled:lotteryAutofilled,message:`${autoPrefix}提交后抽奖窗口已关闭，按已发起处理，不重试。`};
         }
         const closed=await closeLotteryPanel();
         return {ok:false,uncertain:true,closed,message:closed?'无法确认抽奖结果，已关闭抽奖窗口避免影响语音控制；请人工检查结果。':'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
