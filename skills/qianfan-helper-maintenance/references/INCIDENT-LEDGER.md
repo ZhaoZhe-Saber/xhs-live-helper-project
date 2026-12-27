@@ -199,3 +199,11 @@
 - 看板一键复制改紧凑数据快报（总览/判定/1小时/行为/每品缩写行）；hour补stats。talk-track skill多商品只出表格；buildMulti prompt同步；单商品短卡格式。
 - 日报模板 & Obsidian: F:\Obsidian-Yuki\千帆助手\日报模板.md、日报\2026-12-27.md（阶段版，截至20:09，含6条话术/数据/日志/明日一句）。
 - 新增unit回归 → 138 unit /47 browser 待测试。
+
+## v1.3.20（2026-12-27 晚）
+
+- 21:25 diag (v1.3.18): ambiguous 神灵碎光先→27/116/1、胡人小花→59/21/91 → 补ASR别名+回归（139 unit）。
+- 21:00 lottery uncertain 20.393s，autofilled false 不可信；补最终 uncertain return autofilled；loop 6s、等待开奖/抽奖进行中判定、校验/失败提示、uncertain带最后告警。
+- frame80 tableHeads [12列头,[]], bySku0 → 表头表/表体表拆开；parse 用 header table heads + rows table rows；回归改 split-table 通过。
+- 诊断版本v1.3.18 与数据快报新格式/最近1小时0冲突 → 完整重载扩展。
+- 建 docs/KNOWLEDGE-BASE.md, docs/DATA-RULES.md, docs/DAILY-REPORT-2026-12-27.md；旧设计文件标历史；Obsidian索引/口径/话术/巡检/抖音。日报更新到21:25。

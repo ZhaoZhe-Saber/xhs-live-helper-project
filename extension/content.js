@@ -395,13 +395,16 @@
     const tables=[];for(const doc of docs())for(const table of doc.querySelectorAll('table'))if(visible(table))tables.push({table,...tableData(table)});
     const metric=tables.find(x=>x.heads.some(h=>/商品曝光人数|商品点击人数|商品点击.*支付率|曝光.*点击率|点击.*支付率/.test(h)))||tables.find(x=>x.heads.filter(h=>/曝光|点击|支付|成交/.test(h)).length>=2);
     if(!metric)return [];
+    // AntD often renders a separate header table and body table (second heads=[]).
+    // Use the header table for column names and the body table for rows.
+    const body=metric.rows.length?metric:(tables.find(x=>x!==metric&&x.rows.length)||metric);
     const left=tables.find(x=>x!==metric&&x.heads.some(h=>/购物袋序号|序号|基础信息|商品信息/.test(h)))||metric;
     const idx=(heads,re)=>heads.findIndex(h=>re.test(h));
     const mi={amount:idx(metric.heads,/支付金额/),exposure:idx(metric.heads,/商品曝光人数|曝光人数/),click:idx(metric.heads,/商品点击人数|点击人数/),payPeople:idx(metric.heads,/支付人数/),soldStock:idx(metric.heads,/售出.*库存|售出\/库存/),clickRate:idx(metric.heads,/曝光.*点击率/),payRate:idx(metric.heads,/点击.*支付率/),refund:idx(metric.heads,/退款金额/),refundRate:idx(metric.heads,/退款率/),addCart:idx(metric.heads,/加购/)};
     const li={seq:idx(left.heads,/购物袋序号|序号/),base:idx(left.heads,/基础信息|商品信息/)};
     const out=[];
-    for(let i=0;i<metric.rows.length;i++){
-      const mrow=metric.rows[i],lrow=left===metric?mrow:left.rows[i];if(!lrow)continue;
+    for(let i=0;i<body.rows.length;i++){
+      const mrow=body.rows[i],lrow=left===metric?body.rows[i]:(left.rows[i]||body.rows[i]);if(!lrow)continue;
       const ltext=lrow.join(' ');
       const seqText=li.seq>=0?lrow[li.seq]:'';const seqMatch=String(seqText).match(/(\d{1,4})/)||ltext.match(/(?:^|\s)(\d{1,4})(?:\s|$)/);
       const idMatch=ltext.match(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{6,80})/);
@@ -662,18 +665,22 @@
         const clickedAt=Date.now();
         button.click();
         const autoPrefix=lotteryAutofilled?'已自动补齐模板并':'';
-        for(let i=0;i<25;i++){await sleep(100);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。',autofilled:lotteryAutofilled};
-          const alerts=lotteryFeedbackSince(before);
-          if(alerts.some(t=>/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(t))){
+        for(let i=0;i<40;i++){await sleep(150);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。',autofilled:lotteryAutofilled};
+          const alerts=lotteryFeedbackSince(before);const alertText=alerts.join(' · ');
+          const pendingNow=docs().some(doc=>[...doc.querySelectorAll('span,div,p')].some(e=>!e.childElementCount&&/^(抽奖进行中|等待开奖|尚未开奖)$/.test(label(e))&&visible(e)));
+          if(pendingNow)return {ok:true,clickedAt,closed:false,where:panel.where,autofilled:lotteryAutofilled,message:`${autoPrefix}抽奖页面已进入「等待开奖」，按已发起处理，不重试。`};
+          if(/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(alertText)){
             const where=panel.where==='iframe'?'iframe 内':'当前页面';
             const closed=await closeLotteryPanel();
             return {ok:true,clickedAt,closed,where:panel.where,autofilled:lotteryAutofilled,message:`${autoPrefix}${closed?`抽奖页面确认发起成功，已自动关闭窗口（${where}）。`:`抽奖页面确认发起成功（${where}）。`}`};
           }
-          if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。',autofilled:lotteryAutofilled};
+          if(/抽奖.*失败|发起失败/.test(alertText))return {ok:false,message:'页面提示发起失败，本次不重试。',autofilled:lotteryAutofilled};
+          if(/请填写|请选择|请输入|不能为空|必填|请先/.test(alertText))return {ok:false,skipped:true,message:`抽奖页面校验未通过：${alertText.slice(0,120)}；本次未提交成功。`,autofilled:lotteryAutofilled};
           if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,autofilled:lotteryAutofilled,message:`${autoPrefix}提交后抽奖窗口已关闭，按已发起处理，不重试。`};
         }
+        const lastAlerts=lotteryFeedbackSince(before).join(' · ').slice(0,160);
         const closed=await closeLotteryPanel();
-        return {ok:false,uncertain:true,closed,message:closed?'无法确认抽奖结果，已关闭抽奖窗口避免影响语音控制；请人工检查结果。':'无法确认抽奖是否成功，为避免重复发起，已停止重试。'};
+        return {ok:false,uncertain:true,closed,autofilled:lotteryAutofilled,message:`${closed?'无法确认抽奖结果，已关闭抽奖窗口避免影响语音控制；请人工检查结果。':'无法确认抽奖是否成功，为避免重复发起，已停止重试。'}${lastAlerts?` 页面提示：${lastAlerts}`:''}`};
       }
       const matched=productRow(m.product);
       if(!matched||matched.p.id!==m.product.id||matched.p.seq!==m.product.seq||!matched.p.name)return {ok:false,skipped:true,message:`商品列表已刷新：${m.product.seq}号的编号/名称对不上，本次未点击。`};

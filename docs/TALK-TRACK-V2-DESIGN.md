@@ -1,5 +1,8 @@
 # 主播讲解话术（Talk-Track）V2 设计：从「粗糙简报」到「可照着说的专业话术」
 
+> **历史文档（仅作沿革）：现行口径以 [KNOWLEDGE-BASE.md](KNOWLEDGE-BASE.md) 与 [DATA-RULES.md](DATA-RULES.md) 为准。**
+
+
 用户反馈：V1 太糙，不喜欢。重新理解需求并调研公开方法/GitHub 项目后的设计。
 
 ## 一、重新理解用户真正要什么

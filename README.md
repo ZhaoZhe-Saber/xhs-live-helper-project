@@ -1,8 +1,10 @@
-# 千帆助手 · V1.3.19
+# 千帆助手 · V1.3.20
 
 面向小红书千帆直播中控的 Chrome MV3 侧边栏助手：语音切品、自动讲解/弹卡、定时抽奖、数据看板、诊断复制。
 
 > 主脚本在 `extension/`。模型约 264MB，不放进 Git（GitHub 单文件大小限制）；首次使用点「准备语音模型」自动下载并校验，或把已有模型放到 `extension/models/`。音频、识别都不离开本机。
+
+**知识库总入口：[docs/KNOWLEDGE-BASE.md](docs/KNOWLEDGE-BASE.md)** ｜ 数据口径：[docs/DATA-RULES.md](docs/DATA-RULES.md) ｜ 今日日报：[docs/DAILY-REPORT-2026-12-27.md](docs/DAILY-REPORT-2026-12-27.md)
 
 ## 从 GitHub 部署
 
@@ -57,7 +59,7 @@ npm test
 $env:M0_PLAYWRIGHT='<playwright-core 路径>'; npm run test:browser
 ```
 
-当前基线：**138 项单元测试 / 47 项浏览器测试**。模拟页面测试不能替代真机 4 小时长播、真实抽奖与模型推理验证。
+当前基线：**139 项单元测试 / 47 项浏览器测试**。模拟页面测试不能替代真机 4 小时长播、真实抽奖与模型推理验证。
 
 ## 目录
 
