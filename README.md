@@ -1,4 +1,4 @@
-# 千帆助手 · V1.3.20
+# 千帆助手 · V1.3.21
 
 面向小红书千帆直播中控的 Chrome MV3 侧边栏助手：语音切品、自动讲解/弹卡、定时抽奖、数据看板、诊断复制。
 
@@ -52,14 +52,14 @@
 - 两项都 ≥ 8% = 爆款；仅一项 ≥ 8% = 潜在爆款；两项都 < 8% = 观察；点击 < 100 或缺平台指标 = 数据不足
 - 讲解/弹卡/语音切换只作行为观察，不参与爆款判定
 
-## 日报\n\n精简日报模板：[docs/DAILY-REPORT-TEMPLATE.md](docs/DAILY-REPORT-TEMPLATE.md)。本机已沉淀到 `F:\Obsidian-Yuki\千帆助手\日报\`（模板与 2026-12-27 阶段版）；每天结束后把「一键复制分析」与「话术简报」交给我，即可整理归档。\n\n## 测试
+## 日报\n\n精简日报模板：[docs/DAILY-REPORT-TEMPLATE.md](docs/DAILY-REPORT-TEMPLATE.md)。本机已沉淀到 `F:\Obsidian-Yuki\千帆助手\日报\`。不要求用户复制：`scripts/live_data.py` 只读读取 Chrome 扩展本地存储，每天 23:55 的定时任务会自动汇总数据/日志/话术，更新 Obsidian 并同步到 `docs/DAILY-REPORT-YYYY-MM-DD.md`。\n\n## 测试
 
 ```powershell
 npm test
 $env:M0_PLAYWRIGHT='<playwright-core 路径>'; npm run test:browser
 ```
 
-当前基线：**139 项单元测试 / 47 项浏览器测试**。模拟页面测试不能替代真机 4 小时长播、真实抽奖与模型推理验证。
+当前基线：**140 项单元测试 / 47 项浏览器测试**。模拟页面测试不能替代真机 4 小时长播、真实抽奖与模型推理验证。
 
 ## 目录
 

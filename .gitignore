@@ -35,3 +35,4 @@ sidepanel-details.png
 !extension/models/tokens.txt
 
 extension/models/
+__pycache__/

@@ -207,3 +207,9 @@
 - frame80 tableHeads [12列头,[]], bySku0 → 表头表/表体表拆开；parse 用 header table heads + rows table rows；回归改 split-table 通过。
 - 诊断版本v1.3.18 与数据快报新格式/最近1小时0冲突 → 完整重载扩展。
 - 建 docs/KNOWLEDGE-BASE.md, docs/DATA-RULES.md, docs/DAILY-REPORT-2026-12-27.md；旧设计文件标历史；Obsidian索引/口径/话术/巡检/抖音。日报更新到21:25。
+
+### v1.3.20 主动读本地扩展存储 + 新miss
+- scripts/live_data.py（vendor ccl_leveldb+ccl_simplesnappy，MIT许可）从 Chrome Local Extension Settings 复制后读最新 config；已读到 21:45 seq710，analytics566/logs215/ledger2/platformTotals0。后续日报不等用户发。
+- 读到21:36新miss：换到日木边尾给你们装到这两→no-match；归为139贝母四叶；ASR别名加 日木边尾/整句/日木四叶/贝木四叶/贝姆四叶 并过parse。
+- 最新全天：32品/48讲/1时30分/165弹卡/31语音/抽奖skip1+uncertain1；platformTotals0全部数据不足。最新session 26品/35讲/129卡/24语音。
+- 20:35:55 manual 71、20:57:53 manual139 前无语音尝试；21:27:00 非手动 switch71 成功点击讲解。日报已更新21:45全量快照。

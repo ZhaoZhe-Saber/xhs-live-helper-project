@@ -106,8 +106,10 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.20）
+## 7. 当前交接状态（截至 v1.3.21）
 
+- **v1.3.21 主动取数/自动日报落地**：`scripts/live_data.py` + vendor ccl_leveldb（MIT）只读复制 Chrome Local Extension Settings→最新 config；已验证 seq710：analytics566/logs215/ledger2，抓出21:36 `换到日木边尾给你们装到这两`→139（已加 ASR别名）。21:27 非手动 switch 71 成功；20:35/20:57 手动切71/139 前无语音尝试记录。已创建每日23:55定时任务（this_session，id schedule-b6e0b15a-422f-4c98-bd69-0a813be67077），自动读扩展存储→汇总全天→写Obsidian+docs；不再要求用户发。日报更新21:45全量快照。
+- **v1.3.20 主动取数**：新增 `scripts/live_data.py`（只读复制 Chrome Local Extension Settings 的 LevelDB，经 vendor 的 ccl_leveldb 解析出最新 config；不再等用户贴）。已验证 21:45 取到 analytics 566 / logs215 / ledger2；21:36 新 miss `换到日木边尾给你们装到这两`→139（补 贝母四叶 ASR 别名）；21:27 非手动 switch 71 成功。
 - **v1.3.20 平台表拆表修复**：21:25 诊断 frame80 有 `hasExposure:true, tables:2, tableHeads=[12列头, []]` 但 bySku0 → AntD 表头表与表体表分开。`parseScreenProductTable` 已用表头表取列名、表体表取行；iframe 回归改成 split-table 通过。仍等真机 bySku。
 - **v1.3.20 最新 ASR**：`换到神灵碎光先`（ambig 27/116/1）→ 给27森林碎光锁加 `神灵碎光/神灵碎光先/神林碎光/神林碎光先/森林碎光先`；`加一下换到胡人小花`（59/21/91）→ 给91虎眼小花韵加 `胡人小花/虎园小花/虎眼小花/胡人小花啊…`；parse 回归过。
 - **v1.3.20 抽奖**：21:00 uncertain elapsed 20393ms，最终 uncertain 分支漏带 autofilled（false 不可信）已补；成功判定增加「等待开奖/抽奖进行中」；延到6s；校验提示/失败提示抓取，uncertain 带最后告警。待真机。

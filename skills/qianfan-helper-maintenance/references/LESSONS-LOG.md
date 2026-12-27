@@ -177,3 +177,8 @@
 - 21:00 uncertain 的 autofilled:false 仍被漏字段欺骗（最终 uncertain return 没带）。修 return 要全路径审计，不然下一次诊断还是假象。
 - 第三次语音漏点来自真实 near：神灵碎光先 → 森林碎光锁；胡人小花 → 虎眼小花韵。继续从日志补 ASR 别名，保持歧义保护，不放宽阈值。
 - 知识库要一个入口：现行规则、历史文档、今日数据、技能、Obsidian 索引必须互相链接；旧文档要标历史，否则产品口径分裂。
+
+### v1.3.20 主动取数补记
+- 用户不让再要求他复制数据：本地 Chrome 扩展 storage 是 Local Extension Settings LevelDB；Copy → ccl_leveldb.RawLevelDb → 最新 config 可直接读 analytics/logs/ledger/platformTotals。scripts/live_data.py 已验证。以后日报直接从本地读，不再等用户发。
+- 从 21:45 主动读取抓到一个用户没贴的新 miss：`换到日木边尾给你们装到这两` →139 贝母四叶；已补 `日木边尾/日木边尾给你们装到这两/日木四叶/贝木四叶/贝姆四叶`。
+- 同次读取：20:35:55手动71、20:57:53手动139 之前没有语音尝试；21:27:00 已有非手动 switch 71 并点击讲解。所以 71 的语音不是永远失效。

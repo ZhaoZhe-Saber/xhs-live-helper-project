@@ -22,3 +22,7 @@ Archive SHA-256: `b3b309f7ce4a737195fcc6963ea19b0653a7d3401580af5ae0d3e284cbb71f
 The extension downloads the archive only after the user requests model preparation, verifies the archive and extracted model/token digests, and stores them locally. Model/training-data licensing is separate from the software license and must be confirmed before distributing weights. This repository contains no weights.
 
 No Electron/Chromium, credentials, live-room identifiers, private screenshots, user logs, model audio samples or WASM binaries are included.
+
+## ccl_chromium_reader / ccl_leveldb + ccl_simplesnappy — MIT
+Upstream: https://github.com/cclgroupltd/ccl_chromium_reader (commit ba41fda2cb9332bf4d94fd96294b3e4b34f2d9ec)
+Vendored for the optional read-only live-state helper (`scripts/live_data.py` → `scripts/vendor/`). `scripts/vendor/CCL-CHROMIUM-READER-LICENSE.txt` contains the MIT license. Only reads a copied snapshot of Chrome's Local Extension Settings LevelDB; never writes the live profile.
