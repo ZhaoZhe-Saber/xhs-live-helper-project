@@ -1,4 +1,4 @@
-﻿---
+---
 name: qianfan-helper-maintenance
 description: 维护、修复和迭代「千帆助手」小红书直播中控 Chrome MV3 扩展。用于任何涉及千帆助手、千帆中控/大屏、语音识别与换品、自动讲解/弹卡、定时抽奖、诊断日志、数据统计、爆款/潜在爆款算法、回归测试和 GitHub 发布的任务。用户是非技术老板，直接要结果；先读本技能。
 ---
@@ -106,9 +106,12 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.18）
+## 7. 当前交接状态（截至 v1.3.19）
 
-- **v1.3.18 发布整理**：README 重写 V1.3.18；`scripts/deploy-from-github.ps1`；`docs/QA-REPORT-2026-12-27.md`；Git 移除 staled 26MB model/tokens（`git rm --cached --sparse`，本地文件仍在、未忽略丢失）；GitHub clone 首次准备模型自动下载。
+- **v1.3.19 抽奖锁期间语音不再丢**：用户报「换到71号」「换到贝母四叶」没触发；纯解析回归已过（阿拉伯/中文数字、贝母四页/四月均→139）。真机最可能是 20:00 抽奖卡住 217s 时 `voice()` 的 lottery 锁 `return` 直接丢了命令。现在 lottery 期间来的有效换品会进入 `pendingSwitch` 排队；抽奖优先结束，随后自动换品（不会打断抽奖）。仍如 no-trigger，请发诊断看是未收到还是被业务过滤。
+- **v1.3.19 话术排版**：单商品：`【134号 · 可可小姐金】` + 主推一句 + 一行核验；多商品：只出 `商品号 | 简称 | 主推单句` 一张 Markdown 表，表前最多三行（纠错/事实/数据），不写长诊断。`buildMultiTalkTrackBrief` 的提示词也要求表格输出。
+- **v1.3.19 数据快报**：看板「一键复制分析」改短版：总览一行、判定一行、最近1小时一行、行为最长/弹卡最多、每品一行缩写（讲/弹/语/点/曝/付/点率/转 + 判定）；hour 上加 stats。看板 UI 保留原面板。
+- **v1.3.19 日报**：`docs/DAILY-REPORT-TEMPLATE.md`；已写入用户 Obsidian `F:\Obsidian-Yuki\千帆助手\日报模板.md` 和 `日报\2026-12-27.md`（阶段版）。模板=话术表/数据/日志/明日一句。每日结束由用户把「一键复制分析 + 话术简报」发来后整理进该目录。
 - **v1.3.18 抽奖三分钟超时定位**：20:00 ledger `elapsedMs=217416`, `dispatchedAt` 比 at 晚17s，最后在 deadline 之后走 skipped，`autofilled:false` 因为 return 分支没带标志（不是没填）。怀疑隐藏 tab 的 sleep 被节流：`sleep()` 改成 Worker + background `timer` relay + setTimeout 三路竞速；background timer handler 只延时回包。lottery 所有 return 补 `autofilled`。验证需下一轮真机；若仍失败看 autofilled/clickedAt/elapsed。
 - **v1.3.18 平台 SKU 解析**：20:08 已进入 iframe（frame80 hasExposure true, tables2）但 bySku0；放宽表头（曝光人数/点击人数/点击支付率等）、无商品ID时按序号回填（storePlatformProbe 用 products 查 id）；已选商品Tab但无 bySku 时再等 1.2s；debug 加 visibleTables/tableHeads。真机待确认。
 - **v1.3.17 抽奖自动补齐改真 DOM 版**：v1.3.16 台账 19:00 `autofilled:false` + 12s uncertain，因真实抽屉标签是普通 span/无 for 关联，旧 `lotteryInput` 找不到奖品名称/个数，就返回 {changed:false}，snapshot 也查不出空，最终点了空表单。现在：`lotteryInput` 支持 DOM 顺序、placeholder（YSL/不超过100/口令）、无 label for 的真字段；`lotteryOption` 支持 plain span；选择条件/奖品后重新获取抽屉（React re-render）；空抽屉检测不依赖 label（但绝不覆盖已有值）；`lotteryRequiredProblems` 也按三个字段兜底查空 → 空表单必跳过，不点空表单。浏览器新增 label-less fixture，通过。
@@ -241,6 +244,7 @@ Vx.y.z 已交付：<一句话根因/结论>。
 - `../skills/qianfan-talk-track/SKILL.md` — 专业话术助手 Skill（错字纠正→事实分层→诊断→3条口语话术）
 - `references/FUTURE-DOUYIN-ASSISTANT.md` — 抖音直播中台/搭建工具 Skill 的复用骨架与调研项
 - `../douyin-baiying-helper/SKILL.md` — 抖音巨量百应（巨量百应用）助手启动前取证清单与新项目约束
+- `../docs/DAILY-REPORT-TEMPLATE.md` — 精简日报模板（话术/数据/日志/明日一句）
 
 ## 10. Skill 自迭代（每次实际修复后必做）
 

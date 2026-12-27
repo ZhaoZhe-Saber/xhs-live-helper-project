@@ -192,3 +192,10 @@
 - 20:08 data-probe：frame80 hasExposure true/tables2/tabCandidates2（iframe 注入已生效），但 bySku0。放宽表头、允许无商品ID按序号回填、storePlatformProbe 按seq找id；已选商品Tab再等1.2s；debug 增 visibleTables/tableHeads。待真机。
 - README 重写至 V1.3.18（旧安装/模型/数据说法过期）；加 scripts/deploy-from-github.ps1；docs/QA-REPORT-2026-12-27.md 为唯一阶段体检汇总；删 ignored 缓存约10.9MB；移除 GitHub 上的旧 26MB 模型（GitHub 超限且陈旧；本地文件保留，按需下载）。
 - 137 unit/47 browser pass；无 TODO/debugger 残留。
+
+## v1.3.19（2026-12-27 晚）
+
+- 71号/贝母四叶语音纯解析全过；真机最可能被 v1.3.18 的抽奖217s锁挡掉且旧代码return丢弃。改：抽奖中有效换品进pendingSwitch排队，抽奖结束自动换；不抢抽奖。加parse回归。
+- 看板一键复制改紧凑数据快报（总览/判定/1小时/行为/每品缩写行）；hour补stats。talk-track skill多商品只出表格；buildMulti prompt同步；单商品短卡格式。
+- 日报模板 & Obsidian: F:\Obsidian-Yuki\千帆助手\日报模板.md、日报\2026-12-27.md（阶段版，截至20:09，含6条话术/数据/日志/明日一句）。
+- 新增unit回归 → 138 unit /47 browser 待测试。

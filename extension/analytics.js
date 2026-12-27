@@ -41,16 +41,30 @@ $('refresh').addEventListener('click',()=>load(true));
 $('bucket').addEventListener('change',renderChart);
 function analysisText(){
   if(!data)return '';
-  const t=data.summary.totals||{},cards=[['商品数',data.summary.products.length],['讲解次数',t.explainStarts||0],['讲解总时长',fmtMs(t.explainDurationMs)],['弹卡次数',t.cardClicks||0],['语音切换',t.switches||0],['抽奖',Object.entries(t.lottery||{}).map(([k,v])=>`${k} ${v}`).join(' / ')||'—']];
-  const lines=['千帆助手 · 数据分析',`生成时间：${new Date().toLocaleString('zh-CN')}`,'',`总览：${cards.map(([k,v])=>`${k} ${v}`).join('；')}`,'','【本场自动复盘】',...(data.insights||[]),'','【最近1小时复盘】',...(data.hour?.insights||[]),'','【本场商品】'];
+  const t=data.summary.totals||{},rows=data.current?.products||[];
+  const count=level=>rows.filter(p=>p.level===level).length;
   const pct=v=>v==null||!Number.isFinite(Number(v))?'—':`${Number(v).toFixed(1)}%`;
-  for(const p of data.current?.products||[]){
-    lines.push(`${p.seq}号 ${p.name}`);
-    lines.push(`  讲解${p.explainCount||0}次 / 时长${fmtMs(p.explainDurationMs)} / 弹卡${p.cardClicks||0}次 / 语音切换${p.switches||0}次`);
-    lines.push(`  累计点击${p.platform?.click??'—'} / 曝光${p.platform?.exposure??'—'} / 支付金额${p.platform?.amount??'—'} / 点击率${pct(p.hotClickRate)} / 支付转化率${pct(p.hotPayRate)}`);
-    lines.push(`  判定：${p.levelText||'数据不足'}${p.levelReason?`（${p.levelReason}）`:''}`);
+  const shortName=p=>String(p.name||'').replace(/^RORF[·\s]*/,'').replace(/\s+/g,' ').slice(0,16);
+  const by=(key)=>[...rows].sort((a,b)=>(b[key]||0)-(a[key]||0))[0];
+  const dur=by('explainDurationMs'),card=by('cardClicks'),hs=data.hour?.stats||{};
+  const lottery=Object.entries(t.lottery||{}).map(([k,v])=>`${k} ${v}`).join(' / ')||'—';
+  const lines=[
+    '千帆助手 · 数据快报',
+    `生成：${new Date().toLocaleString('zh-CN')}`,
+    `总览：${rows.length}品｜讲解${t.explainStarts||0}次 ${fmtMs(t.explainDurationMs)}｜弹卡${t.cardClicks||0}｜语音${t.switches||0}｜抽奖 ${lottery}`,
+    `判定：可判${rows.length-count('insufficient')}/${rows.length}｜爆款${count('hot')} 潜在${count('potential')} 观察${count('watch')} 数据不足${count('insufficient')}（累计点击≥100，双率≥8%=爆款）`,
+    `最近1小时：讲解${hs.explainStarts||0}次｜弹卡${hs.cardClicks||0}｜语音${hs.switches||0}`,
+  ];
+  const behavior=[];
+  if(dur&&(dur.explainDurationMs||0)>0)behavior.push(`讲解最长${dur.seq}号 ${fmtMs(dur.explainDurationMs)}`);
+  if(card&&(card.cardClicks||0)>0)behavior.push(`弹卡最多${card.seq}号 ${card.cardClicks}次`);
+  if(behavior.length)lines.push(`本场行为：${behavior.join('；')}`);
+  lines.push('','商品（讲=讲解次数 弹=弹卡 语=语音切换 点=累计点击 曝=累计曝光 付=累计支付金额 点率=点击率 转=支付转化率）');
+  for(const p of rows){
+    const why=(p.levelReason||'').replace(/缺少平台数据.*/,'缺平台数据').replace(/缺少商品点击人数.*/,'缺点击人数').replace(/累计点击不足100.*/,'点击<100').replace(/缺少点击率或支付转化率.*/,'缺转化字段');
+    lines.push(`${p.seq}号 ${shortName(p)}｜讲${p.explainCount||0} 弹${p.cardClicks||0} 语${p.switches||0}｜点${p.platform?.click??'—'} 曝${p.platform?.exposure??'—'} 付${p.platform?.amount??'—'}｜点率${pct(p.hotClickRate)} 转${pct(p.hotPayRate)}｜${p.levelText||'数据不足'}${why?`·${why.slice(0,20)}`:''}`);
   }
-  if(!(data.current?.products||[]).length)lines.push('本场暂无商品事件。');
+  if(!rows.length)lines.push('本场暂无商品事件。');
   return lines.join('\n');
 }
 const copyText=async text=>{try{await navigator.clipboard.writeText(text);}catch{const area=document.createElement('textarea');area.value=text;document.body.append(area);area.select();document.execCommand('copy');area.remove();}};

@@ -686,8 +686,9 @@ async function voice(text,recognizedAt,partial=false,alternate=''){
   }
   if(cmd.type==='pause'||cmd.type==='resume'){await setCardPaused(cmd.type==='pause');return;}
   if(r.pageLock==='lottery'||q.activeKind==='lottery'||q.pendingLottery){
-    r.lastCommand.hint='抽奖窗口处理中，语音商品操作已暂缓；请等抽奖结束后再说一次。';
-    return;
+    r.lastCommand.hint='抽奖窗口处理中，换品已排队；抽奖结束后自动切换。';
+    // Do not drop a valid switch command while the lottery lock is held. The
+    // single-threaded queue keeps lottery first; this pendingSwitch runs after.
   }
   if(!deduper.accept(cmd))return;
   // The same product can be hit twice in one utterance (early partial + final).
@@ -1100,7 +1101,7 @@ async function dispatchAction(m){await init();switch(m.type){
       fields.set(p,set);
     }
     const networkFields=[...fields.entries()].slice(0,30).map(([url,keys])=>({url,keys:[...keys].slice(0,20)}));
-    return {ok:true,count:events.length,insights:autoInsights(cumulativeCurrent.products?.length?cumulativeCurrent:cumulativeAll),hour:{from:hourFrom,to:hourTo,count:hourEvents.length,insights:autoInsights(cumulativeHour)},summary:summarizeAnalytics(events),current:classifyHotProducts(cumulativeCurrent),hot:classifyHotProducts(cumulativeAll),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events,totals),recent:events.slice(-200)};
+    return {ok:true,count:events.length,insights:autoInsights(cumulativeCurrent.products?.length?cumulativeCurrent:cumulativeAll),hour:{from:hourFrom,to:hourTo,count:hourEvents.length,stats:hourSummary.totals||{},insights:autoInsights(cumulativeHour)},summary:summarizeAnalytics(events),current:classifyHotProducts(cumulativeCurrent),hot:classifyHotProducts(cumulativeAll),day:aggregateAnalytics(events,'day'),week:aggregateAnalytics(events,'week'),month:aggregateAnalytics(events,'month'),networkFields,csv:analyticsCsv(events,totals),recent:events.slice(-200)};
   }
   default:throw Error('不支持的操作');
 }return {ok:true};}
