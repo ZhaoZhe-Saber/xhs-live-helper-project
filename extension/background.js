@@ -48,7 +48,7 @@ async function init(){
     const modelReady=Boolean(data.modelPrepared&&data.modelVersion===MODEL_VERSION);
     const saved=session?.runtime||null;
     state={...initial,...data.config,runtime:defaultRuntime(modelReady)};
-    // v1.3.10 archived summaries in storage.local; per user decision local
+    // V1.2.0 archived summaries in storage.local; per user decision local
     // archives are removed entirely (history belongs in GitHub, not RAM/disk).
     delete state.archives;
     if(saved){

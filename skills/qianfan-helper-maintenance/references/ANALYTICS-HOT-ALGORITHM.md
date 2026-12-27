@@ -7,7 +7,7 @@
   - `platform`（大屏可见文本）、`platform-room`（观看人数/平均在线/商卡曝光点击等）、`platform-sku`（按 SKU 累计指标）。
 - 场次隔离：`state` 返回的 `analytics` 只算当前 session；`analytics` action 同时返回全量 `summary/day/week/month/hot` 和当前 `current`（看板用 current）。
 - 看板 `analytics.html/js/css`：侧边栏「本场数据 → 打开数据看板」；下载 CSV；20秒自动刷新；显示平台网络字段探测。
-- 自动探测：`probePlatform()` 每 60 秒扫 control+screen；**讲解切换时强制 `probePlatform(true)`**（v1.1.25）。
+- 自动探测：`probePlatform()` 每 60 秒扫 control+screen；**讲解切换时强制 `probePlatform(true)`**（V1.2.0）。
 - 大屏商品 Tab 解析：`content.js parseScreenProductTable()` 合并 Ant Design 固定左列（序号/商品ID）与主表；字段：支付金额、售出/库存、支付人数、商品曝光人数、商品点击人数、曝光-点击率、点击-支付率、退款金额、退款率、加购。
 - **未完成验证**：旧 CSV 平台列全空；还不知道现场是否成功拿到 `platform-sku`；`platform-room` 的文本解析也可能因页面结构不同失效。必须让大屏停在「商品」Tab，让 `platform-sku` 有实际数值后再宣布窗口指标上线。
 
@@ -70,6 +70,6 @@
 
 - `core.js` 现有 `summarizeAnalytics/aggregateAnalytics/analyticsCsv/classifyHotProducts`（旧版评分逻辑）；最终算法需要窗口事件计算与同品类同价位历史分位，尚未完整落到 `classifyHotProducts`，不要假装已上线。
 - 需要新增：窗口边界（A/B explain-start）→ 强制快照 → Δ字段 → 有效窗口表 → 排名分 → 综合分/两标签；看板最简展示。
-- 目前 v1.1.25 只加了切换时强制 `probePlatform(true)` 和 room 指标解析；**没有实测证明平台列有值**。
+- 目前 V1.2.0 只加了切换时强制 `probePlatform(true)` 和 room 指标解析；**没有实测证明平台列有值**。
 - `docs/HOT-PRODUCT-ALGORITHM.md` 与 `docs/EXPLAIN-WINDOW-METRIC.md` 有完整证据/公式/公开来源；回答算法时优先用用户最终简化版（爆款/潜在爆款），不要贴长篇大论。
 - 平台 screenshot 指标选择（2026-12-19）包含：观看人数、观看次数、直播间曝光人数、商卡曝光人数、商卡点击人数、平均在线人数、停留人数、曝光观看率、观看商品点击率、互动人数、支付金额、支付人数、支付订单数、退款金额、千次观看支付金额、商品点击-支付率、退款率等；`平均在线人数`不是实时。
