@@ -247,6 +247,10 @@
       const txt=el.getAttribute('role')==='combobox'?clean(el):'';
       if(!val&&(!txt||/请选择|选择|请输入/.test(txt)))fields.push(nameOf(el));
     }
+    for(const label of ['抽奖口令','奖品名称','奖品个数']){
+      const el=lotteryInput(panel,label);
+      if(el&&!el.disabled&&!el.readOnly&&!String(el.value??'').trim()&&!fields.includes(label))fields.push(label);
+    }
     for(const e of panel.querySelectorAll('[role="alert"],[class*="explain-error"],[class*="form-item-explain"]')){
       if(!visible(e))continue;const t=clean(e);if(t&&t.length<=80&&!/成功/.test(t))errors.push(t);
     }
@@ -455,32 +459,58 @@
   // blank, so a manually configured real prize is never overwritten.
   const LOTTERY_TEMPLATE={condition:'输入口令',prizeType:'虚拟奖品',code:'又拍了一单 好好看~',name:'随单发 随机饰品一个',count:'1',duration:'10分钟',filter:'过滤'};
   const nr=s=>String(s||'').replace(/\s+/g,'');
+  function lotteryTextInputs(panel){
+    return [...panel.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]),textarea')].filter(visible);
+  }
   function lotteryInput(panel,label){
-    for(const el of panel.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]),textarea')){
-      if(!visible(el))continue;
-      if(nr(el.getAttribute('aria-label')||'')===nr(label))return el;
-      const id=el.id;if(id){const l=[...panel.querySelectorAll('label')].find(x=>x.htmlFor===id);if(l&&nr(clean(l))===nr(label))return el;}
+    const norm=nr(label);
+    for(const el of lotteryTextInputs(panel)){
+      if(nr(el.getAttribute('aria-label')||'')===norm)return el;
+      const id=el.id;if(id){const l=[...panel.querySelectorAll('label')].find(x=>x.htmlFor===id);if(l&&nr(clean(l))===norm)return el;}
       const item=el.closest('.ant-form-item,[class*="form-item"],[class*="formItem"],[role="group"]');
-      const lbl=item?.querySelector('label');if(lbl&&nr(clean(lbl))===nr(label))return el;
-      if(nr(el.getAttribute('placeholder')||'')===nr(label))return el;
+      const lbl=item?.querySelector('label');if(lbl&&nr(clean(lbl))===norm)return el;
+      if(nr(el.getAttribute('placeholder')||'')===norm)return el;
+      const ph=String(el.getAttribute('placeholder')||'');
+      if(label==='奖品名称'&&/ysl|口红/i.test(ph))return el;
+      if(label==='奖品个数'&&/不超过|最多|数量|\b100\b/.test(ph))return el;
+      if(label==='抽奖口令'&&/口令/.test(ph))return el;
+    }
+    // Real vendor drawers may put the label in a plain span/div without a
+    // for= association. Walk the DOM order after that label to its next field.
+    const all=[...panel.querySelectorAll('*')];
+    for(const labelEl of all){
+      if(!visible(labelEl)||labelEl.childElementCount||nr(clean(labelEl))!==norm)continue;
+      const start=all.indexOf(labelEl);
+      for(let i=start+1;i<all.length;i++){
+        const el=all[i];if(!visible(el))continue;
+        if(el.matches('input:not([type="radio"]):not([type="checkbox"]),textarea'))return el;
+        if(el.matches('label,[role="radio"],button,[role="tab"]')&&nr(clean(el))&&nr(clean(el))!==norm&&!/^[*＊]+$/.test(nr(clean(el))))break;
+      }
     }
     return null;
   }
   function lotteryOption(panel,text){
     const norm=nr(text);
     let target=null;
-    for(const e of panel.querySelectorAll('label,[role="radio"],button,[class*="radio"],[class*="Radio"]')){
+    const semantic='label,[role="radio"],button,[class*="radio"],[class*="Radio"]';
+    for(const e of panel.querySelectorAll(semantic)){
       if(!visible(e))continue;const t=nr(clean(e));if(t===norm){target=e;break;}
     }
     if(!target){
-      for(const e of panel.querySelectorAll('label,[role="radio"],button,[class*="radio"],[class*="Radio"]')){
+      for(const e of panel.querySelectorAll(semantic)){
         if(!visible(e))continue;const t=nr(clean(e));if(t.includes(norm)&&t.length<=norm.length+4){target=e;break;}
+      }
+    }
+    if(!target){
+      for(const e of panel.querySelectorAll('span,div,p,strong')){
+        if(!visible(e)||e.childElementCount||nr(clean(e))!==norm)continue;
+        target=e.closest('label,[role="radio"],button,[class*="radio"],[class*="Radio"]')||e;break;
       }
     }
     if(!target)return false;
     const input=target.querySelector('input[type="radio"]')||(target.htmlFor?panel.ownerDocument.getElementById(target.htmlFor):null)||target.closest('label')?.querySelector('input[type="radio"]');
     if(input?.checked)return true;
-    try{(input||target).click();return true;}catch{return false;}
+    try{(input||target).click();if(input&&!input.checked)target.click();return true;}catch{return false;}
   }
   function setLotteryInput(el,value){
     try{
@@ -494,21 +524,39 @@
     }catch{return false;}
   }
   async function autoFillLotteryDefaults(panel){
-    const name=lotteryInput(panel,'奖品名称'),count=lotteryInput(panel,'奖品个数');
-    if(!name||!count||String(name.value||'').trim()||String(count.value||'').trim())return {changed:false};
-    if(!lotteryOption(panel,LOTTERY_TEMPLATE.condition))return {error:`未找到「${LOTTERY_TEMPLATE.condition}」选项`};
-    await sleep(160);
-    if(!lotteryOption(panel,LOTTERY_TEMPLATE.prizeType))return {error:`未找到「${LOTTERY_TEMPLATE.prizeType}」选项`};
-    await sleep(80);
-    const fields=[[ '抽奖口令',LOTTERY_TEMPLATE.code],['奖品名称',LOTTERY_TEMPLATE.name],['奖品个数',LOTTERY_TEMPLATE.count]];
-    for(const [label,value] of fields){
-      const el=lotteryInput(panel,label);if(!el)return {error:`未找到「${label}」输入框`};
-      if(!setLotteryInput(el,value))return {error:`无法填写「${label}」`};
-      await sleep(90);
+    let p=panel;
+    const name=lotteryInput(p,'奖品名称'),count=lotteryInput(p,'奖品个数');
+    if(name&&count){if(String(name.value||'').trim()||String(count.value||'').trim())return {changed:false};}
+    else {
+      const initial=lotteryTextInputs(p);
+      // Label-less vendor form fallback: only when every visible text field is
+      // blank (never overwrite a partly configured real drawer).
+      if(initial.length<2||initial.some(el=>String(el.value||'').trim()))return {changed:false};
     }
-    if(!lotteryOption(panel,LOTTERY_TEMPLATE.duration))return {error:`未找到「${LOTTERY_TEMPLATE.duration}」选项`};
-    await sleep(80);
-    if(!lotteryOption(panel,LOTTERY_TEMPLATE.filter))return {error:`未找到「${LOTTERY_TEMPLATE.filter}」选项`};
+    if(!lotteryOption(p,LOTTERY_TEMPLATE.condition))return {error:`未找到「${LOTTERY_TEMPLATE.condition}」选项`};
+    await sleep(220);
+    // Selecting 输入口令 / 虚拟奖品 re-renders the vendor form. Re-find it
+    // instead of typing into detached nodes from the old React render.
+    p=findLotteryPanel()?.panel||p;
+    if(!lotteryOption(p,LOTTERY_TEMPLATE.prizeType))return {error:`未找到「${LOTTERY_TEMPLATE.prizeType}」选项`};
+    await sleep(160);
+    p=findLotteryPanel()?.panel||p;
+    let inputs=lotteryTextInputs(p);
+    for(let i=0;i<8&&inputs.length<3;i++){await sleep(80);p=findLotteryPanel()?.panel||p;inputs=lotteryTextInputs(p);}
+    const fields=[['抽奖口令',LOTTERY_TEMPLATE.code,0],['奖品名称',LOTTERY_TEMPLATE.name,1],['奖品个数',LOTTERY_TEMPLATE.count,2]];
+    for(const [label,value,fallbackIndex] of fields){
+      p=findLotteryPanel()?.panel||p;
+      inputs=lotteryTextInputs(p);
+      const el=lotteryInput(p,label)||(inputs.length>=3?inputs[fallbackIndex]:null);
+      if(!el)return {error:`未找到「${label}」输入框`};
+      if(!setLotteryInput(el,value))return {error:`无法填写「${label}」`};
+      await sleep(110);
+    }
+    p=findLotteryPanel()?.panel||p;
+    if(!lotteryOption(p,LOTTERY_TEMPLATE.duration))return {error:`未找到「${LOTTERY_TEMPLATE.duration}」选项`};
+    await sleep(100);
+    p=findLotteryPanel()?.panel||p;
+    if(!lotteryOption(p,LOTTERY_TEMPLATE.filter))return {error:`未找到「${LOTTERY_TEMPLATE.filter}」选项`};
     await sleep(260);
     return {changed:true};
   }

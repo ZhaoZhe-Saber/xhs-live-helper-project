@@ -36,6 +36,12 @@ try{
    await screen.evaluate(()=>{document.body.insertAdjacentHTML('beforeend','<table id="probe-table"><thead><tr><th>购物袋序号</th><th>基础信息</th><th>支付金额</th><th>商品曝光人数</th><th>商品点击人数</th><th>支付人数</th></tr></thead><tbody><tr><td>19</td><td>商品ID：abcdef000019</td><td>¥12.00</td><td>20</td><td>7</td><td>0</td></tr></tbody></table>');});
    try{const r=await message('data-probe');assert.equal(r.ok,true,r.message);const row=(r.data.bySku||[]).find(x=>x.id==='abcdef000019');assert.ok(row,'SKU row parsed '+JSON.stringify(r.data.bySku)+' '+JSON.stringify(r.data.debugs));assert.equal(row.seq,19);assert.equal(row.metrics.exposure,20);assert.equal(row.metrics.click,7);assert.equal(row.metrics.amount,12);}finally{await screen.evaluate(()=>document.querySelector('#probe-table')?.remove());}
   });
+ await test('data-probe reads a SKU table inside a same-origin iframe after frame injection',async()=>{
+   await screen.evaluate(()=>{const f=document.createElement('iframe');f.id='probe-frame';f.srcdoc='<table id="frame-table"><thead><tr><th>购物袋序号</th><th>基础信息</th><th>支付金额</th><th>商品曝光人数</th><th>商品点击人数</th><th>支付人数</th></tr></thead><tbody><tr><td>35</td><td>商品ID：abcdef000035</td><td>¥9.00</td><td>30</td><td>8</td><td>1</td></tr></tbody></table>';document.body.append(f);});
+   await screen.waitForFunction(()=>document.querySelector('#probe-frame')?.contentDocument?.querySelector('#frame-table'));
+   try{const r=await message('data-probe');assert.equal(r.ok,true,r.message);const row=(r.data.bySku||[]).find(x=>x.id==='abcdef000035'||x.seq===35);assert.ok(row,'iframe SKU row parsed '+JSON.stringify(r.data.debugs));assert.equal(row.metrics.exposure,30);assert.equal(row.metrics.click,8);assert.equal(row.metrics.amount,9);}
+   finally{await screen.evaluate(()=>document.querySelector('#probe-frame')?.remove());}
+ });
  await test('side panel renders the required workflow, product table and schedule editor',async()=>{
    await foreground(popup);
    await popup.waitForFunction(()=>document.querySelector('#connect-hint').textContent.includes('本场已确认'));
@@ -185,6 +191,20 @@ try{
    assert.equal(await control.evaluate(()=>lotteryClicks),beforeClicks+1);
    await control.locator('#auto-lottery-test').evaluate(e=>e.remove());
    await control.evaluate(n=>{lotteryClicks=n;},beforeClicks);await control.locator('#dialog').evaluate(e=>e.hidden=false);
+ await test('autofill finds label-less real vendor fields without required attrs',async()=>{
+   const beforeClicks=await control.evaluate(()=>lotteryClicks);
+   await control.locator('#prize').evaluate(e=>{e.style.display='none';});
+   const html='<div id="auto-lottery-unlabeled"><label><input type="radio" name="u-condition" value="follow" checked>关注主播</label><label><input type="radio" name="u-condition" value="code">输入口令</label><label><input type="radio" name="u-ptype" value="real" checked>实物奖品</label><label><input type="radio" name="u-ptype" value="virtual">虚拟奖品</label><label><input type="radio" name="u-duration" value="1" checked>1分钟</label><label><input type="radio" name="u-duration" value="10">10分钟</label><label><input type="radio" name="u-filter" value="none" checked>不过滤</label><label><input type="radio" name="u-filter" value="yes">过滤</label><div><span>抽奖口令</span><input id="u-code" placeholder="请输入口令"></div><div><span>奖品名称</span><input id="u-name" placeholder="如“YSL口红”"></div><div><span>奖品个数</span><input id="u-count" placeholder="不超过100"></div></div>';
+   await control.locator('#dialog').evaluate((e,html)=>e.insertAdjacentHTML('beforeend',html),html);
+   await arm({lotteryAccepted:true});const x=await content(controlId,'execute',{kind:'lottery',boot:snapshot.boot,token:'test-token',allowWrite:true});
+   assert.equal(x.ok,true,x.message);assert.equal(x.autofilled,true);assert.match(x.message,/自动补齐/);
+   const v=await control.evaluate(()=>({code:document.querySelector('#u-code').value,name:document.querySelector('#u-name').value,count:document.querySelector('#u-count').value,cond:document.querySelector('input[name="u-condition"]:checked').value,ptype:document.querySelector('input[name="u-ptype"]:checked').value,dur:document.querySelector('input[name="u-duration"]:checked').value,filter:document.querySelector('input[name="u-filter"]:checked').value}));
+   assert.deepEqual(v,{code:'又拍了一单 好好看~',name:'随单发 随机饰品一个',count:'1',cond:'code',ptype:'virtual',dur:'10',filter:'yes'});
+   assert.equal(await control.evaluate(()=>lotteryClicks),beforeClicks+1);
+   await control.locator('#auto-lottery-unlabeled').evaluate(e=>e.remove());
+   await control.locator('#prize').evaluate(e=>{e.style.display='';});
+   await control.evaluate(n=>{lotteryClicks=n;},beforeClicks);await control.locator('#dialog').evaluate(e=>e.hidden=false);
+  });
   });
  await test('missing existing draw configuration field causes safe skip',async()=>{
    const fields=control.locator('.qianfan-lottery-drawer p'),old=await fields.textContent();

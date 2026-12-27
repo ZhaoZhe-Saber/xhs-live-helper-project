@@ -140,6 +140,10 @@ async function message(tab,m){if(tab==null)return null;try{return await chrome.t
 // the isolated-world global is unavailable, fall back to the old top-frame message.
 async function probeTabDeep(tab){
   await attach(tab).catch(()=>{});
+  // allFrames probe function can only call __QF_PROBE__ where content.js is
+  // loaded. attach() only injects the top frame, so a frame hop previously
+  // returned null every time (diagnostic showed frames:1 / hasExposure:false).
+  try{await chrome.scripting.executeScript({target:{tabId:tab,allFrames:true},files:['content.js']});}catch{}
   const acc={ok:true,rows:[],bySku:[],debugs:[]};
   try{
     const results=await chrome.scripting.executeScript({target:{tabId:tab,allFrames:true},func:async()=>{try{return typeof globalThis.__QF_PROBE__==='function'?await globalThis.__QF_PROBE__():null;}catch(error){return {error:String(error?.message||error).slice(0,100)};}}});
@@ -377,7 +381,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
   const allowProduct=liveProduct||Boolean(trial&&r.listening&&trial.session===s.id&&trial.id===task.product.id&&trial.seq===task.product.seq&&task.product.trialKey===trial.key&&Date.now()<trial.until);
   const audioVersion=audioGeneration;
   if(trial&&allowProduct)r.productTrial=null;
-  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery,ttl:task.kind==='lottery'?120000:8000});
+  const token=crypto.randomUUID();const auth=await message(r.controlTab,{type:'arm',token,account:state.binding.account,startLabel:s.startLabel,productsAccepted:allowProduct,lotteryAccepted:liveLottery,ttl:120000});
   if(!auth?.ok){
     if(task.kind==='card'){
       cardMisses++;
@@ -491,7 +495,7 @@ async function processQueue(){if(pumping||(!state.runtime.liveWrites?.products&&
 }finally{pumping=false;if(state?.runtime.enabled&&q.current&&state.runtime.liveWrites?.products)startCardLoop();if(state?.runtime.enabled&&(q.pendingLottery||q.pendingSwitch))queueMicrotask(()=>void processQueue());}}
 async function adoptManualExplain(){
   const r=state.runtime;
-  if(!r.liveWrites?.products||q.paused||q.busy||pumping)return;
+  if(!r.liveWrites?.products||q.busy||pumping)return;
   const reply=await message(r.controlTab,{type:'explain-state'});
   const active=(reply?.ok?reply.rows:[]).filter(x=>x.explaining);
   if(active.length!==1)return;
@@ -510,7 +514,7 @@ async function adoptManualExplain(){
   if(r.current)recordExplainEnd(r.current);
   r.current={...p,permitKey:r.liveWrites.productKey,recognizedAt:Date.now(),manual:true};
   q.current=r.current;r.cardClicks=0;cardMisses=0;lastCardClick=0;nextCardAt=Date.now()+20000;
-  startCardLoop();
+  if(!q.paused)startCardLoop();
   recordAnalytics({type:'explain-start',id:p.id,seq:p.seq,name:p.name,manual:true});
   void probePlatform(true);
   void log(`检测到讲解${p.seq}号，20秒后开始弹卡循环。`);

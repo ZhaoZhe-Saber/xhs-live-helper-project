@@ -176,3 +176,12 @@
 ## v1.3.16（2026-12-25 深夜）
 
 - 老板同意“不降8%标准，同一商品跨场累计到100点击再判定”。新增 mergePlatformCumulative：按当前场记录各SKU已见最大值，只把增量加进 lifetime platformTotals，换场只重置 session baseline、不清 lifetime，下降不回退。storePlatformProbe 累加；platform-sku事件就地更新每场每品一条，避免5000事件上限被打爆。analytics action/CSV applyPlatformTotals 后再 classify；看板列改累计点击/曝光/支付/点击率/支付转化率；hour仍用当前场最近1h事件+跨场累计平台指标。137 unit/45 browser pass。
+
+## v1.3.17（2026-12-27 晚）
+
+- 真实 19:00 抽奖：autofilled:false, 12s uncertain。根因=真实抽屉 label 是普通 span/无 for，lotteryInput 找不到奖品名称/个数 → autoFill changed:false；snapshot 也没有 required attr 所以 ready。修复 lotteryInput（DOM 顺序/placeholder）、lotteryOption（span）、选择条件/奖品后重取 panel、lotteryRequiredProblems 给三个字段查空兜底；空 drawer 必先补齐，否则不点。
+- 平台 data-probe v1.3.16 仍 0：frames:1 但只有 top 结果，因为 attach 只注 top；probeTabDeep 先 allFrames 注入 content.js。新增同源 iframe SKU 表格测试 pass。
+- 产品 arm TTL 8s→120s；paused 时手动切品也 adopt current；不改播放循环。
+- 看板导出CSV改「一键复制分析」。
+- 新建 skills/douyin-baiying-helper/SKILL.md（抖音巨量百应预研）。
+- 全测 137 unit / 47 browser pass。

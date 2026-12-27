@@ -151,3 +151,11 @@
 - 平台表是当前场累计，不是每20秒增量：累加必须“本场记录最大值→只加新增量”，不能把每次快照相加，也不能因页面过滤波动减总。
 - platform-sku event 每个商品每场只留一条（就地更新），否则扫描一次全表×每分钟会撑爆5000事件上限。
 - 跨场累计是分类状态，不是归档：只存 per-SKU 5个数字(lifetime) + 本场baseline，远小于旧transcripts archive；不存历史正文。
+
+### v1.3.17 教训
+- “找得到标签”不能当成“读得到表单”。真实千帆抽屉的奖品名称/个数标签可能没有 `label for`，`lotteryInput` 返回 null → 自动补齐直接 changed:false，snapshot 也查不出空，结果点了空表单。必须同时做：无 label 的 DOM 顺序/placeholder 兜底；选择条件后重取 panel；把奖品名称/个数/口令的无关联空字段也列为必填问题，空必跳过。
+- allFrames 探测不是“调了 allFrames 就能读 iframe”：只有 top frame 有 content.js，子frame 的 `__QF_PROBE__` undefined。必须先把 content.js 注入 allFrames 再探测，并在回归里真的插 iframe SKU 表。
+- 8s 产品授权 TTL 长任务不够；v1.3.16 在 19:39/19:40 多次报“本场操作授权已过期”。改 120s；授权仍由 token/账号/开播标识/有效门控约束。
+- 暂停弹卡不等于暂停手动识别：paused 时手动切商品也要 adopt current，只是不启动 card loop。
+- 看板用户要“一键复制分析”，不要文件下载 CSV；复制文字必须包含总览、复盘、每品累计指标与判定。
+- 抖音项目要独立 skill，先取证后写；不要拿千帆的 DOM/8%口径/100点击当已验证。

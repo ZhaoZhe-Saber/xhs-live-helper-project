@@ -106,8 +106,13 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.16）
+## 7. 当前交接状态（截至 v1.3.17）
 
+- **v1.3.17 抽奖自动补齐改真 DOM 版**：v1.3.16 台账 19:00 `autofilled:false` + 12s uncertain，因真实抽屉标签是普通 span/无 for 关联，旧 `lotteryInput` 找不到奖品名称/个数，就返回 {changed:false}，snapshot 也查不出空，最终点了空表单。现在：`lotteryInput` 支持 DOM 顺序、placeholder（YSL/不超过100/口令）、无 label for 的真字段；`lotteryOption` 支持 plain span；选择条件/奖品后重新获取抽屉（React re-render）；空抽屉检测不依赖 label（但绝不覆盖已有值）；`lotteryRequiredProblems` 也按三个字段兜底查空 → 空表单必跳过，不点空表单。浏览器新增 label-less fixture，通过。
+- **v1.3.17 全 frame 数据探测补注入**：v1.3.16 `frames:1` 但只有 top frame 结果，因 allFrames 里没有 content.js（attach 只注 top），`__QF_PROBE__` 为 undefined。现在 probeTabDeep 先 allFrames 注入 content.js 再探测；新增同源 iframe SKU 表测试通过。真实是否成功待下一份 `平台数据探测`（应出现子 frame debug）。
+- **v1.3.17 授权/手动**：product arm TTL 8s→120s（同 lottery），修掉“已弹卡前/弹卡时本场操作授权已过期”；手动切换在 `q.paused` 时也识别并更新 current（不启动弹卡循环）；tick 仍持续检测。
+- **v1.3.17 数据一键复制**：看板顶部「导出 CSV」→「一键复制分析」，不再下载文件；复制总览+本场复盘+最近1小时+每品讲解/累计指标/判定，带 clipboard→textarea 兜底。
+- **抖音预研新 skill**：`skills/douyin-baiying-helper/SKILL.md`（巨量百应/巨量百应用，独立页面取证清单，不搬千帆 DOM/指标）。旧 `references/FUTURE-DOUYIN-ASSISTANT.md` 保留。
 - **v1.3.16 跨场累计（老板确认）**：新增 `mergePlatformCumulative(totals, sessionState, bySku, sessionId)`：按当前场记录每个SKU已见最大值，只把新增量加入 lifetime `state.platformTotals`；换场只重置场基线、不清 lifetime；数值下降不回退（不重复计）。每次 StorePlatformProbe 累加，平台 sku event 改为当前场每个商品一条就地更新（避免每20s/分钟爆事件流）。analytics action 的当前/最近1小时/所有汇总先 `applyPlatformTotals` 再 `classifyHotProducts`；CSV也用累计。看板列改为累计点击/曝光/支付/点击率/支付转化率。这样“不满100点击=数据不足(X/100)”跨多场累积，不降8%标准。
 - **v1.3.15 数据判定按负责人新口径**：`classifyHotProducts` 废弃“活跃度相对前20%/后30%贴爆款”。新规则（负责人确认）：单商品累计点击≥100才判定；点击率=点击/曝光、支付转化率=支付人数/点击（直播用支付转化率替代货架加购率）；两项都≥8%=爆款；仅一项≥8%=潜在爆款；点击≥100但两项都<8%=观察；缺平台指标/缺字段/点击<100=数据不足（写明累计点击不足）。输出 levelText/levelReason/hotClickRate/hotPayRate；CSV 判定用 levelText；看板表新增点击率/支付转化率两列并写清理。
 - **v1.3.15 自动复盘改口径**：`autoInsights` 以新规则统计 可判定N/爆款/潜在/观察/数据不足，不再报“0.0次/分钟”当最密；行为数据（讲解时长/弹卡）明确标“不计入爆款判定”。新增最近1小时滚动复盘（仅当前场事件，last 3600s；analytics response.hour + 看板新面板，20s自动刷新），符合“每一小时总结一次”。
@@ -232,6 +237,7 @@ Vx.y.z 已交付：<一句话根因/结论>。
 - `../docs/TALK-TRACK-V2-DESIGN.md` — Talk-Track V2 调研与重设计（塑品四步法/FABE/GitHub 项目、L1-L6 架构）
 - `../skills/qianfan-talk-track/SKILL.md` — 专业话术助手 Skill（错字纠正→事实分层→诊断→3条口语话术）
 - `references/FUTURE-DOUYIN-ASSISTANT.md` — 抖音直播中台/搭建工具 Skill 的复用骨架与调研项
+- `../douyin-baiying-helper/SKILL.md` — 抖音巨量百应（巨量百应用）助手启动前取证清单与新项目约束
 
 ## 10. Skill 自迭代（每次实际修复后必做）
 

@@ -39,10 +39,26 @@ function renderChart(){
 async function load(sync=false){try{if(sync)await call('data-probe').catch(()=>{});const r=await call('analytics');if(r?.ok){data=r;render();}}catch(e){}}
 $('refresh').addEventListener('click',()=>load(true));
 $('bucket').addEventListener('change',renderChart);
-$('export').addEventListener('click',()=>{
+function analysisText(){
+  if(!data)return '';
+  const t=data.summary.totals||{},cards=[['商品数',data.summary.products.length],['讲解次数',t.explainStarts||0],['讲解总时长',fmtMs(t.explainDurationMs)],['弹卡次数',t.cardClicks||0],['语音切换',t.switches||0],['抽奖',Object.entries(t.lottery||{}).map(([k,v])=>`${k} ${v}`).join(' / ')||'—']];
+  const lines=['千帆助手 · 数据分析',`生成时间：${new Date().toLocaleString('zh-CN')}`,'',`总览：${cards.map(([k,v])=>`${k} ${v}`).join('；')}`,'','【本场自动复盘】',...(data.insights||[]),'','【最近1小时复盘】',...(data.hour?.insights||[]),'','【本场商品】'];
+  const pct=v=>v==null||!Number.isFinite(Number(v))?'—':`${Number(v).toFixed(1)}%`;
+  for(const p of data.current?.products||[]){
+    lines.push(`${p.seq}号 ${p.name}`);
+    lines.push(`  讲解${p.explainCount||0}次 / 时长${fmtMs(p.explainDurationMs)} / 弹卡${p.cardClicks||0}次 / 语音切换${p.switches||0}次`);
+    lines.push(`  累计点击${p.platform?.click??'—'} / 曝光${p.platform?.exposure??'—'} / 支付金额${p.platform?.amount??'—'} / 点击率${pct(p.hotClickRate)} / 支付转化率${pct(p.hotPayRate)}`);
+    lines.push(`  判定：${p.levelText||'数据不足'}${p.levelReason?`（${p.levelReason}）`:''}`);
+  }
+  if(!(data.current?.products||[]).length)lines.push('本场暂无商品事件。');
+  return lines.join('\n');
+}
+const copyText=async text=>{try{await navigator.clipboard.writeText(text);}catch{const area=document.createElement('textarea');area.value=text;document.body.append(area);area.select();document.execCommand('copy');area.remove();}};
+$('copy-analysis').addEventListener('click',async()=>{
   if(!data)return;
-  const blob=new Blob(['\ufeff'+data.csv],{type:'text/csv;charset=utf-8'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`qianfan-analytics-${new Date().toISOString().slice(0,10)}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const btn=$('copy-analysis'),old=btn.textContent;
+  try{await copyText(analysisText());btn.textContent='已复制分析 ✓';setTimeout(()=>{btn.textContent=old;},1500);}
+  catch(e){btn.textContent='复制失败';setTimeout(()=>{btn.textContent=old;},1500);}
 });
 load();
 setInterval(load,20000);
