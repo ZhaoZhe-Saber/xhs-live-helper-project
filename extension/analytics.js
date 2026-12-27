@@ -41,7 +41,7 @@ $('refresh').addEventListener('click',()=>load(true));
 $('bucket').addEventListener('change',renderChart);
 function analysisText(){
   if(!data)return '';
-  const t=data.summary.totals||{},rows=data.current?.products||[];
+  const c=data.current||{},rows=c.products||[],t=c.totals||data.summary?.totals||{};
   const count=level=>rows.filter(p=>p.level===level).length;
   const pct=v=>v==null||!Number.isFinite(Number(v))?'—':`${Number(v).toFixed(1)}%`;
   const shortName=p=>String(p.name||'').replace(/^RORF[·\s]*/,'').replace(/\s+/g,' ').slice(0,16);
@@ -51,7 +51,7 @@ function analysisText(){
   const lines=[
     '千帆助手 · 数据快报',
     `生成：${new Date().toLocaleString('zh-CN')}`,
-    `总览：${rows.length}品｜讲解${t.explainStarts||0}次 ${fmtMs(t.explainDurationMs)}｜弹卡${t.cardClicks||0}｜语音${t.switches||0}｜抽奖 ${lottery}`,
+    `本场：${rows.length}品｜讲解${t.explainStarts||0}次 ${fmtMs(t.explainDurationMs)}｜弹卡${t.cardClicks||0}｜语音${t.switches||0}｜抽奖 ${lottery}`,
     `判定：可判${rows.length-count('insufficient')}/${rows.length}｜爆款${count('hot')} 潜在${count('potential')} 观察${count('watch')} 数据不足${count('insufficient')}（累计点击≥100，双率≥8%=爆款）`,
     `最近1小时：讲解${hs.explainStarts||0}次｜弹卡${hs.cardClicks||0}｜语音${hs.switches||0}`,
   ];

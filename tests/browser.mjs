@@ -39,8 +39,9 @@ try{
  await test('data-probe reads a SKU table inside a same-origin iframe after frame injection',async()=>{
    await screen.evaluate(()=>{const f=document.createElement('iframe');f.id='probe-frame';f.srcdoc='<table id="frame-header"><thead><tr><th>购物袋序号</th><th>基础信息</th><th>售价</th><th>支付金额</th><th>售出/库存</th><th>支付人数</th><th>商品曝光人数</th><th>商品点击人数</th><th>商品曝光-点击率</th><th>商品点击-支付率</th><th>退款金额</th><th>退款率</th></tr></thead></table><table id="frame-body"><tbody><tr><td>35</td><td>商品ID：abcdef000035</td><td>19.9</td><td>¥9.00</td><td>1/10</td><td>1</td><td>30</td><td>8</td><td>26.67%</td><td>12.5%</td><td>0</td><td>0%</td></tr></tbody></table>';document.body.append(f);});
    await screen.waitForFunction(()=>document.querySelector('#probe-frame')?.contentDocument?.querySelector('#frame-header'));
-   try{const r=await message('data-probe');assert.equal(r.ok,true,r.message);const row=(r.data.bySku||[]).find(x=>x.id==='abcdef000035'||x.seq===35);assert.ok(row,'iframe SKU row parsed '+JSON.stringify(r.data.debugs));assert.equal(row.metrics.exposure,30);assert.equal(row.metrics.click,8);assert.equal(row.metrics.amount,9);}
-   finally{await screen.evaluate(()=>document.querySelector('#probe-frame')?.remove());}
+   await screen.evaluate(()=>{const d=document.querySelector('#probe-frame').contentDocument;document.body.insertAdjacentHTML('beforeend',d.querySelector('#frame-header').outerHTML.replace('frame-header','top-dup-header')+d.querySelector('#frame-body').outerHTML.replace('frame-body','top-dup-body'));});
+   try{const r=await message('data-probe');assert.equal(r.ok,true,r.message);assert.equal((r.data.bySku||[]).filter(x=>x.seq===35).length,1,'duplicate frame SKU should be merged');const row=(r.data.bySku||[]).find(x=>x.id==='abcdef000035'||x.seq===35);assert.ok(row,'iframe SKU row parsed '+JSON.stringify(r.data.debugs));assert.equal(row.metrics.exposure,30);assert.equal(row.metrics.click,8);assert.equal(row.metrics.amount,9);}
+   finally{await screen.evaluate(()=>{document.querySelector('#probe-frame')?.remove();document.querySelector('#top-dup-header')?.remove();document.querySelector('#top-dup-body')?.remove();});}
  });
  await test('side panel renders the required workflow, product table and schedule editor',async()=>{
    await foreground(popup);

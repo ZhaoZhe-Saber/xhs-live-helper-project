@@ -7,6 +7,7 @@
 **知识库总入口：[docs/KNOWLEDGE-BASE.md](docs/KNOWLEDGE-BASE.md)** ｜ 数据口径：[docs/DATA-RULES.md](docs/DATA-RULES.md) ｜ 今日日报：[docs/DAILY-REPORT-2026-12-27.md](docs/DAILY-REPORT-2026-12-27.md)
 
 **一键下载：[qianfan-helper-v1.2.0.zip](https://github.com/ZhaoZhe-Saber/xhs-live-helper-project/releases/download/v1.2.0/qianfan-helper-v1.2.0.zip)**
+给其他用户一键更新：[docs/USER-UPDATE-PROMPT.md](docs/USER-UPDATE-PROMPT.md)
 
 ## 从 GitHub 部署
 
@@ -61,7 +62,7 @@ npm test
 $env:M0_PLAYWRIGHT='<playwright-core 路径>'; npm run test:browser
 ```
 
-当前基线：**141 项单元测试 / 47 项浏览器测试**。模拟页面测试不能替代真机 4 小时长播、真实抽奖与模型推理验证。
+当前基线：**142 项单元测试 / 47 项浏览器测试**。模拟页面测试不能替代真机 4 小时长播、真实抽奖与模型推理验证。
 
 ## 目录
 

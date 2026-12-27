@@ -153,6 +153,19 @@ async function probeTabDeep(tab){
       if(x.rows)acc.rows.push(...x.rows);if(x.bySku)acc.bySku.push(...x.bySku);
     }
   }catch(error){acc.debugs.push({tab,error:String(error?.message||error).slice(0,300)});}
+  // Existing top frame + same-origin iframe can both see the same SKU table.
+  // Merge duplicate ids (or sequence) before storing/classifying; otherwise
+  // bySku doubles 30→60 and the same rows are processed twice.
+  if(acc.bySku.length){
+    const uniq=new Map();
+    for(const item of acc.bySku){
+      const key=item.id||`seq:${item.seq}`;
+      const prev=uniq.get(key);
+      if(!prev)uniq.set(key,item);
+      else uniq.set(key,{...prev,metrics:{...(prev.metrics||{}),...(item.metrics||{})}});
+    }
+    acc.bySku=[...uniq.values()];
+  }
   if(acc.rows.length||acc.bySku.length||acc.debugs.length)return acc;
   const fallback=await message(tab,{type:'data-probe'});
   return fallback?.ok?fallback:acc;

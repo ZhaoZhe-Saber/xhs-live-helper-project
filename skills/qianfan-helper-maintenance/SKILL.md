@@ -108,6 +108,11 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 
 ## 7. 当前交接状态（截至 V1.2.0）
 
+- **V1.2.0 平台入账/去重/新漏点（22:19真机）**：平台首次真正入账 bySku30。parseScreenProductTable拆表生效；随后顶层+iframe都读到30条→bySku60，probeTabDeep已按id/seq合并去重（保留相同指标合并），browser测试覆盖。分类4/31可判、潜在4（11、1、9、8，点击率15–29.5%但支付转化0–0.6%）、爆款0、数据不足27。
+- **V1.2.0 新ASR**：`新与虎眼条`（ambig15/11/18）→15金羽虎眼（后文“金与虎眼”+手动15）；给15加 新与虎眼条/新与虎眼/金与虎眼/金与虎眼条/金宇湖…；给18加 杏蕊花语。`拉斯精华`→60拉丝金环，`日木边尾`→139贝母四叶 均已加。
+- **V1.2.0 数据快报**：修正“总览”把 `data.summary.totals`（全历史）与 `data.current.products`（本场）混用的bug，改 `data.current.totals`。数据日报/知识库同步22:19。仍不升版本。
+
+
 - **V1.2.0 主动取数/自动日报落地**：`scripts/live_data.py` + vendor ccl_leveldb（MIT）只读复制 Chrome Local Extension Settings→最新 config；已验证 seq710：analytics566/logs215/ledger2，抓出21:36 `换到日木边尾给你们装到这两`→139（已加 ASR别名）。21:27 非手动 switch 71 成功；20:35/20:57 手动切71/139 前无语音尝试记录。已创建每日23:55定时任务（this_session，id schedule-b6e0b15a-422f-4c98-bd69-0a813be67077），自动读扩展存储→汇总全天→写Obsidian+docs；不再要求用户发。日报更新21:45全量快照。
 - **V1.2.0 主动取数**：新增 `scripts/live_data.py`（只读复制 Chrome Local Extension Settings 的 LevelDB，经 vendor 的 ccl_leveldb 解析出最新 config；不再等用户贴）。已验证 21:45 取到 analytics 566 / logs215 / ledger2；21:36 新 miss `换到日木边尾给你们装到这两`→139（补 贝母四叶 ASR 别名）；21:27 非手动 switch 71 成功。
 - **V1.2.0 平台表拆表修复**：21:25 诊断 frame80 有 `hasExposure:true, tables:2, tableHeads=[12列头, []]` 但 bySku0 → AntD 表头表与表体表分开。`parseScreenProductTable` 已用表头表取列名、表体表取行；iframe 回归改成 split-table 通过。仍等真机 bySku。
