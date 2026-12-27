@@ -159,3 +159,9 @@
 - 暂停弹卡不等于暂停手动识别：paused 时手动切商品也要 adopt current，只是不启动 card loop。
 - 看板用户要“一键复制分析”，不要文件下载 CSV；复制文字必须包含总览、复盘、每品累计指标与判定。
 - 抖音项目要独立 skill，先取证后写；不要拿千帆的 DOM/8%口径/100点击当已验证。
+
+### v1.3.18 教训
+- elapsed=217s 不是“data还没有”，而是等待链被隐藏 tab timers拖长到 deadline 之后；安全跳过是对的，但不能算修好。自动补齐有多个 sleep 时，必须让 sleep 在 Worker + background 两条通道都可靠，不能赌 Worker 单独生效。
+- 日志的 autofilled:false 不一定代表 autoFill 没执行：超时 return 没带字段。所有退出分支带证据字段，不然会把我们带错方向。
+- allFrames 探测成功也可能是“frame 找到了但表格解析 0”：大屏表可能没有商品ID；要用序号回填，并让 debug 输出 heads/visibleTables。
+- 语音别用部分分词把过渡句当命令；“呃换到/换到换到”没有目标不切是正确行为。不可调低全局置信度来“提高正确率”。

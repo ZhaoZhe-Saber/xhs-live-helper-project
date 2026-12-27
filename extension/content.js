@@ -184,7 +184,7 @@
   let lastProbeDebug={tabCandidates:0,clicked:false};
   async function probeWithSkuTab(){
     let probe=probeMetrics();
-    lastProbeDebug={tabCandidates:0,clicked:false,tables:document.querySelectorAll('table').length,frames:document.querySelectorAll('iframe').length,hasExposure:document.body.innerText.includes('商品曝光人数'),url:location.href.slice(0,180),bySku:probe.bySku?.length||0};
+    lastProbeDebug={tabCandidates:0,clicked:false,tables:document.querySelectorAll('table').length,visibleTables:[...document.querySelectorAll('table')].filter(visible).length,tableHeads:[...document.querySelectorAll('table')].slice(0,4).map(t=>[...t.querySelectorAll('thead th,thead td')].filter(visible).map(clean).slice(0,12)),frames:document.querySelectorAll('iframe').length,hasExposure:document.body.innerText.includes('商品曝光人数'),url:location.href.slice(0,180),bySku:probe.bySku?.length||0};
     const hasPlatformMetrics=probe.bySku?.some(x=>{const m=x.metrics||{};return m.exposure!=null||m.click!=null||m.amount!=null||m.payPeople!=null||m.sold!=null;});
     if(hasPlatformMetrics)return probe;
     let tabEls=[...document.querySelectorAll('[role="tab"],[class*="tab"],[class*="Tab"]')].filter(visible)
@@ -203,7 +203,7 @@
     if(!tabEls.length)return probe;
     const chosen=tabEls.find(x=>x.e.getAttribute('aria-selected')==='true'||/active|selected/i.test(x.e.className||''));
     const target=tabEls.find(x=>x.text==='商品')||tabEls[0];
-    if(chosen&&chosen.e===target.e)return probe;
+    if(chosen&&chosen.e===target.e){for(let i=0;i<6&&!probe.bySku?.length;i++){await sleep(200);probe=probeMetrics();}lastProbeDebug.bySku=probe.bySku?.length||0;return probe;}
     try{target.e.click();lastProbeDebug.clicked=true;}catch{return probe;}
     for(let i=0;i<30;i++){
       await sleep(150);
@@ -359,10 +359,18 @@
     }catch{return null;}
   }
   const sleep=ms=>new Promise(resolve=>{
+    const delay=Math.max(0,Number(ms)||0);if(delay<=0)return resolve();
+    let done=false;const finish=()=>{if(done)return;done=true;resolve();};
     const worker=ensureTimerWorker();
-    if(!worker){setTimeout(resolve,Math.max(0,ms));return;}
-    const id=++timerSeq;timerWaiters.set(id,resolve);
-    try{worker.postMessage({id,ms:Math.max(0,ms)});}catch{timerWaiters.delete(id);setTimeout(resolve,Math.max(0,ms));}
+    if(worker){
+      const id=++timerSeq;timerWaiters.set(id,()=>{timerWaiters.delete(id);finish();});
+      try{worker.postMessage({id,ms:delay});}catch{timerWaiters.delete(id);}
+    }
+    // Hidden control tabs throttled one-shot sleeps to ~1 minute on the real
+    // page even with the worker present. Race a background relay timer too;
+    // whichever fires first wins, so lottery autofill cannot consume 3 minutes.
+    try{chrome.runtime.sendMessage({to:'background',type:'timer',ms:delay}).then(finish,()=>{}).catch(()=>{});}catch{}
+    setTimeout(finish,delay);
   });
   // Second-stage data probe: pull every visible leaf text that looks like a live
   // metric (click/pay/convert/exposure ...) so the user can copy and verify what
@@ -385,24 +393,24 @@
   // the two visible tables by row index; no request or page click is performed.
   function parseScreenProductTable(){
     const tables=[];for(const doc of docs())for(const table of doc.querySelectorAll('table'))if(visible(table))tables.push({table,...tableData(table)});
-    const metric=tables.find(x=>x.heads.some(h=>/商品曝光人数|商品点击人数|商品点击.*支付率/.test(h)));
+    const metric=tables.find(x=>x.heads.some(h=>/商品曝光人数|商品点击人数|商品点击.*支付率|曝光.*点击率|点击.*支付率/.test(h)))||tables.find(x=>x.heads.filter(h=>/曝光|点击|支付|成交/.test(h)).length>=2);
     if(!metric)return [];
-    const left=tables.find(x=>x!==metric&&x.heads.some(h=>/购物袋序号|基础信息/.test(h)))||metric;
+    const left=tables.find(x=>x!==metric&&x.heads.some(h=>/购物袋序号|序号|基础信息|商品信息/.test(h)))||metric;
     const idx=(heads,re)=>heads.findIndex(h=>re.test(h));
-    const mi={amount:idx(metric.heads,/支付金额/),exposure:idx(metric.heads,/商品曝光人数/),click:idx(metric.heads,/商品点击人数/),payPeople:idx(metric.heads,/支付人数/),soldStock:idx(metric.heads,/售出.*库存|售出\/库存/),clickRate:idx(metric.heads,/曝光.*点击率/),payRate:idx(metric.heads,/点击.*支付率/),refund:idx(metric.heads,/退款金额/),refundRate:idx(metric.heads,/退款率/),addCart:idx(metric.heads,/加购/)};
-    const li={seq:idx(left.heads,/购物袋序号/),base:idx(left.heads,/基础信息/)};
+    const mi={amount:idx(metric.heads,/支付金额/),exposure:idx(metric.heads,/商品曝光人数|曝光人数/),click:idx(metric.heads,/商品点击人数|点击人数/),payPeople:idx(metric.heads,/支付人数/),soldStock:idx(metric.heads,/售出.*库存|售出\/库存/),clickRate:idx(metric.heads,/曝光.*点击率/),payRate:idx(metric.heads,/点击.*支付率/),refund:idx(metric.heads,/退款金额/),refundRate:idx(metric.heads,/退款率/),addCart:idx(metric.heads,/加购/)};
+    const li={seq:idx(left.heads,/购物袋序号|序号/),base:idx(left.heads,/基础信息|商品信息/)};
     const out=[];
     for(let i=0;i<metric.rows.length;i++){
       const mrow=metric.rows[i],lrow=left===metric?mrow:left.rows[i];if(!lrow)continue;
       const ltext=lrow.join(' ');
       const seqText=li.seq>=0?lrow[li.seq]:'';const seqMatch=String(seqText).match(/(\d{1,4})/)||ltext.match(/(?:^|\s)(\d{1,4})(?:\s|$)/);
       const idMatch=ltext.match(/商品\s*ID\s*[:：]\s*([A-Za-z0-9_-]{6,80})/);
-      if(!seqMatch||!idMatch)continue;
+      if(!seqMatch)continue;
       const metrics={};
       const read=(pos,key)=>{if(pos<0)return;const v=parseMetricNumber(mrow[pos]);if(v!=null)metrics[key]=v;};
       read(mi.amount,'amount');read(mi.exposure,'exposure');read(mi.click,'click');read(mi.payPeople,'payPeople');read(mi.clickRate,'clickRate');read(mi.payRate,'payRate');read(mi.refund,'refund');read(mi.refundRate,'refundRate');read(mi.addCart,'addCart');
       if(mi.soldStock>=0){const parts=String(mrow[mi.soldStock]).split('/');const sold=parseMetricNumber(parts[0]),stock=parseMetricNumber(parts[1]);if(sold!=null)metrics.sold=sold;if(stock!=null)metrics.stock=stock;}
-      if(Object.keys(metrics).length)out.push({seq:Number(seqMatch[1]),id:idMatch[1],metrics});
+      if(Object.keys(metrics).length)out.push({seq:Number(seqMatch[1]),...(idMatch?{id:idMatch[1]}:{}),metrics});
     }
     return out;
   }
@@ -571,7 +579,7 @@
     if(af.changed){await sleep(260);panel=findLotteryPanel();if(!panel||!panel.button)return {ok:false,skipped:true,message:'自动补齐后未读到抽奖窗口或「确定发起」。'};}
     await ensureLotteryFilter(panel.panel);
     const prepared=await prepareLotteryButton(panel.button);
-    if(!prepared.ok)return {ok:false,skipped:true,message:prepared.reason};
+    if(!prepared.ok)return {ok:false,skipped:true,message:prepared.reason,autofilled:lotteryAutofilled};
     const button=panel.button;
     if(!deadline()||disabled(button))return {ok:false,skipped:true,message:'抽奖按钮状态变化，本次未提交。'};
     const before=lotteryFeedbackBefore();button.click();
@@ -631,37 +639,37 @@
         const l=lotterySnapshot();
         if(!l.ready&&!l.buttonDisabled){
           if(openedByUs)await closeLotteryPanel();
-          return {ok:false,skipped:true,message:l.reason};
+          return {ok:false,skipped:true,message:l.reason,autofilled:lotteryAutofilled};
         }
         if(!m.allowWrite){
           if(openedByUs)await closeLotteryPanel();
-          return {ok:true,dry:true,message:'试运行：找到「确定发起」按钮及配置标签；没有点击。'};
+          return {ok:true,dry:true,message:'试运行：找到「确定发起」按钮及配置标签；没有点击。',autofilled:lotteryAutofilled};
         }
         if(!armed.lotteryAccepted)throw Error('抽奖尚未验收，禁止真实提交。');
         const panel=findLotteryPanel();
         const fields=panel&&lotteryFields(panel.panel);
-        if(m.config&&(!fields||await hash(fields)!==m.config||lotteryFields(panel.panel)!==fields)){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'千帆抽奖设置与启用时不同，本次未提交。请检查后重新启用。'};}
-        if(!deadline()||!panel||!valid()){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};}
+        if(m.config&&(!fields||await hash(fields)!==m.config||lotteryFields(panel.panel)!==fields)){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'千帆抽奖设置与启用时不同，本次未提交。请检查后重新启用。',autofilled:lotteryAutofilled};}
+        if(!deadline()||!panel||!valid()){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。',autofilled:lotteryAutofilled};}
         await ensureLotteryFilter(panel.panel);
         const prepared=await prepareLotteryButton(panel.button);
         if(!prepared.ok){
           if(openedByUs)await closeLotteryPanel();
-          return {ok:false,skipped:true,message:prepared.reason};
+          return {ok:false,skipped:true,message:prepared.reason,autofilled:lotteryAutofilled};
         }
         const button=panel.button;
-        if(!deadline()||!valid()||!button.isConnected||disabled(button)){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。'};}
+        if(!deadline()||!valid()||!button.isConnected||disabled(button)){if(openedByUs)await closeLotteryPanel();return {ok:false,skipped:true,message:'抽奖窗口状态变化或已超过时限，本次未提交。',autofilled:lotteryAutofilled};}
         const before=lotteryFeedbackBefore();
         const clickedAt=Date.now();
         button.click();
         const autoPrefix=lotteryAutofilled?'已自动补齐模板并':'';
-        for(let i=0;i<25;i++){await sleep(100);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。'};
+        for(let i=0;i<25;i++){await sleep(100);if(!valid())return {ok:false,uncertain:true,message:'提交后状态中断，无法确认结果，不重试。',autofilled:lotteryAutofilled};
           const alerts=lotteryFeedbackSince(before);
           if(alerts.some(t=>/抽奖.*成功|成功.*抽奖|发起成功|抽奖已开始/.test(t))){
             const where=panel.where==='iframe'?'iframe 内':'当前页面';
             const closed=await closeLotteryPanel();
             return {ok:true,clickedAt,closed,where:panel.where,autofilled:lotteryAutofilled,message:`${autoPrefix}${closed?`抽奖页面确认发起成功，已自动关闭窗口（${where}）。`:`抽奖页面确认发起成功（${where}）。`}`};
           }
-          if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。'};
+          if(alerts.some(t=>/抽奖.*失败|发起失败/.test(t)))return {ok:false,message:'页面提示发起失败，本次不重试。',autofilled:lotteryAutofilled};
           if(!findLotteryPanel())return {ok:true,clickedAt,closed:true,where:panel.where,autofilled:lotteryAutofilled,message:`${autoPrefix}提交后抽奖窗口已关闭，按已发起处理，不重试。`};
         }
         const closed=await closeLotteryPanel();

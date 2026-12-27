@@ -1,4 +1,4 @@
----
+﻿---
 name: qianfan-helper-maintenance
 description: 维护、修复和迭代「千帆助手」小红书直播中控 Chrome MV3 扩展。用于任何涉及千帆助手、千帆中控/大屏、语音识别与换品、自动讲解/弹卡、定时抽奖、诊断日志、数据统计、爆款/潜在爆款算法、回归测试和 GitHub 发布的任务。用户是非技术老板，直接要结果；先读本技能。
 ---
@@ -106,8 +106,11 @@ description: 维护、修复和迭代「千帆助手」小红书直播中控 Chr
 6. `git push` 常网络失败；改用 GitHub API commit（见 `references/RELEASE-AND-VALIDATION.md`）。本地 git 与远端可能分叉（因为 API 提交）；API 的 parent 必须是当前远端 head。
 7. 输出：改了什么、证据、测试、最小 SOP、三个自问。不要贴长日志。
 
-## 7. 当前交接状态（截至 v1.3.17）
+## 7. 当前交接状态（截至 v1.3.18）
 
+- **v1.3.18 发布整理**：README 重写 V1.3.18；`scripts/deploy-from-github.ps1`；`docs/QA-REPORT-2026-12-27.md`；Git 移除 staled 26MB model/tokens（`git rm --cached --sparse`，本地文件仍在、未忽略丢失）；GitHub clone 首次准备模型自动下载。
+- **v1.3.18 抽奖三分钟超时定位**：20:00 ledger `elapsedMs=217416`, `dispatchedAt` 比 at 晚17s，最后在 deadline 之后走 skipped，`autofilled:false` 因为 return 分支没带标志（不是没填）。怀疑隐藏 tab 的 sleep 被节流：`sleep()` 改成 Worker + background `timer` relay + setTimeout 三路竞速；background timer handler 只延时回包。lottery 所有 return 补 `autofilled`。验证需下一轮真机；若仍失败看 autofilled/clickedAt/elapsed。
+- **v1.3.18 平台 SKU 解析**：20:08 已进入 iframe（frame80 hasExposure true, tables2）但 bySku0；放宽表头（曝光人数/点击人数/点击支付率等）、无商品ID时按序号回填（storePlatformProbe 用 products 查 id）；已选商品Tab但无 bySku 时再等 1.2s；debug 加 visibleTables/tableHeads。真机待确认。
 - **v1.3.17 抽奖自动补齐改真 DOM 版**：v1.3.16 台账 19:00 `autofilled:false` + 12s uncertain，因真实抽屉标签是普通 span/无 for 关联，旧 `lotteryInput` 找不到奖品名称/个数，就返回 {changed:false}，snapshot 也查不出空，最终点了空表单。现在：`lotteryInput` 支持 DOM 顺序、placeholder（YSL/不超过100/口令）、无 label for 的真字段；`lotteryOption` 支持 plain span；选择条件/奖品后重新获取抽屉（React re-render）；空抽屉检测不依赖 label（但绝不覆盖已有值）；`lotteryRequiredProblems` 也按三个字段兜底查空 → 空表单必跳过，不点空表单。浏览器新增 label-less fixture，通过。
 - **v1.3.17 全 frame 数据探测补注入**：v1.3.16 `frames:1` 但只有 top frame 结果，因 allFrames 里没有 content.js（attach 只注 top），`__QF_PROBE__` 为 undefined。现在 probeTabDeep 先 allFrames 注入 content.js 再探测；新增同源 iframe SKU 表测试通过。真实是否成功待下一份 `平台数据探测`（应出现子 frame debug）。
 - **v1.3.17 授权/手动**：product arm TTL 8s→120s（同 lottery），修掉“已弹卡前/弹卡时本场操作授权已过期”；手动切换在 `q.paused` 时也识别并更新 current（不启动弹卡循环）；tick 仍持续检测。

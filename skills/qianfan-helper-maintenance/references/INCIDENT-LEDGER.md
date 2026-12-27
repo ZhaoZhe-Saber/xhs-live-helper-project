@@ -185,3 +185,10 @@
 - 看板导出CSV改「一键复制分析」。
 - 新建 skills/douyin-baiying-helper/SKILL.md（抖音巨量百应预研）。
 - 全测 137 unit / 47 browser pass。
+
+## v1.3.18（2026-12-27 晚，发布前巡检）
+
+- 20:00 台账 elapsed 217416ms、dispatchedAt 比 at 晚17s、skipped、autofilled:false：不是 deadline 调小，而是隐藏 tab 的短 sleep 被拖长并累积；return 分支没带 autofilled 造成误读。sleep 改 Worker+background timer relay+setTimeout 三路竞速；background 加 timer(只等ms回包)；所有 lottery 返回带 autofilled；arm TTL 统一 120s。
+- 20:08 data-probe：frame80 hasExposure true/tables2/tabCandidates2（iframe 注入已生效），但 bySku0。放宽表头、允许无商品ID按序号回填、storePlatformProbe 按seq找id；已选商品Tab再等1.2s；debug 增 visibleTables/tableHeads。待真机。
+- README 重写至 V1.3.18（旧安装/模型/数据说法过期）；加 scripts/deploy-from-github.ps1；docs/QA-REPORT-2026-12-27.md 为唯一阶段体检汇总；删 ignored 缓存约10.9MB；移除 GitHub 上的旧 26MB 模型（GitHub 超限且陈旧；本地文件保留，按需下载）。
+- 137 unit/47 browser pass；无 TODO/debugger 残留。

@@ -547,10 +547,16 @@ function storePlatformProbe(res){
   if(res.rows?.length)recordAnalytics({type:'platform',rows:res.rows});
   if(res.room&&Object.keys(res.room).length)recordAnalytics({type:'platform-room',metrics:res.room});
   const sid=state.runtime.session?.id||null;
-  if(sid&&res.bySku?.length){
-    const merged=mergePlatformCumulative(state.platformTotals||{},state.platformSession,res.bySku,sid);
+  const resolved=[];
+  for(const item of res.bySku||[]){
+    const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
+    const id=item.id||p?.id;if(!id)continue;
+    resolved.push({...item,id,seq:item.seq??p?.seq});
+  }
+  if(sid&&resolved.length){
+    const merged=mergePlatformCumulative(state.platformTotals||{},state.platformSession,resolved,sid);
     state.platformTotals=merged.totals;state.platformSession=merged.session;
-    for(const item of res.bySku){
+    for(const item of resolved){
       const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
       const idx=state.analytics.findLastIndex(e=>e.type==='platform-sku'&&e.session===sid&&e.id===item.id);
       if(idx>=0){const e=state.analytics[idx];e.at=Date.now();e.seq=item.seq;e.name=p?.name||e.name||'';e.metrics=item.metrics||{};}
@@ -559,10 +565,7 @@ function storePlatformProbe(res){
     void save();
     return;
   }
-  for(const item of res.bySku||[]){
-    const p=(state.runtime.products||[]).find(x=>x.id===item.id||x.seq===item.seq);
-    recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:p?.name||'',metrics:item.metrics});
-  }
+  for(const item of resolved)recordAnalytics({type:'platform-sku',id:item.id,seq:item.seq,name:'',metrics:item.metrics});
 }
 async function tick(){await init();if(tickBusy||!state.runtime.enabled||Date.now()-lastTickAt<1000)return;lastTickAt=Date.now();tickBusy=true;try{
   const version=epoch;
@@ -1104,6 +1107,10 @@ async function dispatchAction(m){await init();switch(m.type){
 async function dispatch(m){actionActor='manual';try{return await dispatchAction(m);}finally{actionActor='auto';}}
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
   if(sender.id!==chrome.runtime.id||m?.to!=='background')return;
+  if(m.type==='timer'){
+    const ms=Math.max(0,Math.min(120000,Number(m.ms)||0));
+    setTimeout(()=>{try{reply({ok:true});}catch{}},ms);return true;
+  }
   const sidepanel=(sender.url||'').startsWith(chrome.runtime.getURL('sidepanel.html')),analyticsPage=(sender.url||'').startsWith(chrome.runtime.getURL('analytics.html')),audio=sender.url===chrome.runtime.getURL('offscreen.html'),ui=sidepanel||analyticsPage;
   if(ui&&m.type==='stop'){epoch++;q.stop();void init().then(()=>shutdown('已一键停止所有任务和监听。')).then(()=>reply({ok:true}),()=>reply({ok:false,message:'请停用扩展以停止。'}));return true;}
   if(ui&&m.type==='unlisten'){wantListening=false;if(audioRecoveryTimer){clearTimeout(audioRecoveryTimer);audioRecoveryTimer=null;}void init().then(async()=>{await stopAudio();await log('已停止监听并释放语音引擎。','info','manual');}).then(()=>reply({ok:true}),()=>reply({ok:false,message:'停止监听失败，请停用扩展。'}));return true;}
