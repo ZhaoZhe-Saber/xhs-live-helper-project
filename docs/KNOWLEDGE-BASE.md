@@ -22,6 +22,8 @@
 | 维护 / 事故 / 教训 | `../skills/qianfan-helper-maintenance/`（SKILL、INCIDENT-LEDGER、LESSONS-LOG） |
 | 话术规范 / 一次生成 | `../skills/qianfan-talk-track/SKILL.md` |
 | 抖音巨量百应预研 | `../skills/douyin-baiying-helper/SKILL.md` |
+| 小红书→抖音百应直播商品导入 | [DOUYIN-PRODUCT-IMPORT.md](DOUYIN-PRODUCT-IMPORT.md) |
+| 2026-12-28 当天日报（无数据） | [DAILY-REPORT-2026-12-28.md](DAILY-REPORT-2026-12-28.md) |
 | 日报模板 | [DAILY-REPORT-TEMPLATE.md](DAILY-REPORT-TEMPLATE.md) |
 
 ## 3. 现行数据口径（必须遵守）
